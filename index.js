@@ -2885,12 +2885,8 @@ const BANGGUS_AI_UI = String.raw`<section id="banggus-ai-panel" role="dialog" ar
   </div>
 
   <div id="banggus-ai-admin">
-    <div class="bai-admin-top"><b>Kontrol AI Banggus</b><label class="bai-check"><input id="banggus-ai-enabled" type="checkbox"> AI aktif</label></div>
-    <div class="bai-admin-grid">
-      <label>Level user biasa<select id="banggus-free-level"><option value="low">Rendah</option><option value="medium">Sedang</option><option value="high">Tinggi</option></select></label>
-      <label>Level VIP<select id="banggus-vip-level"><option value="low">Rendah</option><option value="medium">Sedang</option><option value="high">Tinggi</option></select></label>
-    </div>
-    <div class="bai-admin-top" style="margin-top:12px"><b>Daftar model AI</b><button type="button" class="bai-btn bai-btn-soft" onclick="BanggusAI.addModel()">+ Tambah model</button></div>
+    <div class="bai-admin-top"><b>Kontrol Model AI</b></div>
+    <div style="font-size:11px;color:var(--text-2);margin:0 0 10px;line-height:1.5">Pilih siapa yang boleh memakai tiap model: <b>Semua user</b> atau <b>Khusus VIP</b>.</div>
     <div id="banggus-ai-model-editor" class="bai-models"></div>
     <div class="bai-admin-foot"><button type="button" class="bai-btn" onclick="BanggusAI.saveAdmin()">Simpan pengaturan</button><span id="banggus-ai-admin-note" role="status"></span></div>
   </div>
@@ -2901,7 +2897,7 @@ const BANGGUS_AI_UI = String.raw`<section id="banggus-ai-panel" role="dialog" ar
     <div id="banggus-ai-attach" class="bai-attach hide"><span id="banggus-ai-file-name"></span><button type="button" onclick="BanggusAI.removeFile()" aria-label="Hapus lampiran">&times;</button></div>
     <div id="banggus-ai-img-attach" class="bai-attach hide"><div class="bai-attach-main"><img id="banggus-ai-thumb" alt="Pratinjau foto"><span id="banggus-ai-img-name"></span></div><button type="button" onclick="BanggusAI.removeImage()" aria-label="Hapus foto">&times;</button></div>
     <div class="bai-input-row">
-      <label class="bai-icon bai-clip" title="Lampirkan file teks" aria-label="Lampirkan file teks"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg><input id="banggus-ai-file" type="file" accept=".txt,.md,.csv,.json,.js,.html,.css,.py,.log,text/plain" onchange="BanggusAI.fileChanged(this)"></label>
+      <label class="bai-icon bai-clip" title="Kirim file (teks / kode)" aria-label="Kirim file teks atau kode"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg><input id="banggus-ai-file" type="file" accept=".txt,.md,.markdown,.csv,.tsv,.json,.jsonc,.js,.mjs,.cjs,.jsx,.ts,.tsx,.html,.htm,.css,.scss,.sass,.less,.py,.java,.kt,.kts,.php,.rb,.go,.rs,.c,.h,.cpp,.hpp,.cc,.cs,.swift,.dart,.lua,.sh,.bash,.zsh,.bat,.ps1,.sql,.xml,.yml,.yaml,.toml,.ini,.cfg,.conf,.log,.vue,.svelte,.r,.pl,.gradle,.properties,text/*" onchange="BanggusAI.fileChanged(this)"></label>
       <label class="bai-icon bai-clip" title="Kirim foto (PNG/JPG)" aria-label="Kirim foto PNG atau JPG"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg><input id="banggus-ai-photo" type="file" accept="image/png,image/jpeg" onchange="BanggusAI.photoChanged(this)"></label>
       <button type="button" class="bai-icon" onclick="BanggusAI.openCamera()" title="Ambil foto dari kamera" aria-label="Ambil foto dari kamera"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
       <input id="banggus-ai-cam-fallback" type="file" accept="image/*" capture="environment" style="display:none" onchange="BanggusAI.photoChanged(this)">
@@ -3026,6 +3022,16 @@ const BANGGUS_AI_UI = String.raw`<section id="banggus-ai-panel" role="dialog" ar
 @keyframes baiBounce{0%,80%,100%{transform:translateY(0);opacity:.45}40%{transform:translateY(-5px);opacity:1}}
 @keyframes baiPulse{0%,100%{opacity:1}50%{opacity:.35}}
 @media(max-width:560px){.bai-bar{flex-wrap:wrap}#banggus-ai-model{flex:1 1 100%}.bai-quota{align-items:stretch}.bai-meter{max-width:none}.bai-body{max-width:92%}.bai-foot span{display:none}.bai-foot{justify-content:flex-end}.banggus-model-card{grid-template-columns:1fr}}
+.bai-fcard{display:flex;align-items:center;gap:10px;margin-top:7px;padding:9px 12px;border-radius:11px;border:1px solid var(--line-2,#2d333f);background:var(--bg-1,#15181d);color:var(--text-0,#e8ebf0);text-decoration:none;max-width:100%;min-width:200px}
+a.bai-fcard:hover{border-color:var(--accent,#3b7de6)}
+.bai-fcard.off{opacity:.7}
+.bai-fic{flex:0 0 auto;font-size:9.5px;font-weight:800;letter-spacing:.04em;padding:6px 7px;border-radius:7px;background:var(--accent-soft,rgba(59,125,230,.14));color:var(--accent,#3b7de6)}
+.bai-fmeta{display:flex;flex-direction:column;min-width:0;flex:1;line-height:1.35}
+.bai-fmeta b{font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bai-fmeta i{font-style:normal;font-size:10.5px;color:var(--text-2,#727b8a)}
+.bai-fdl{flex:0 0 auto;font-size:11.5px;font-weight:700;color:var(--accent,#3b7de6)}
+.bai-user .bai-fcard{align-self:flex-end}
+.bai-user .bai-meta{justify-content:flex-end}
 .bai-attach-main{display:flex;align-items:center;gap:8px;min-width:0}
 .bai-attach img{width:36px;height:36px;object-fit:cover;border-radius:6px;flex:none}
 .bai-msg-img{display:block;max-width:220px;max-height:220px;border-radius:12px;margin-bottom:6px;object-fit:cover}
@@ -3043,7 +3049,7 @@ const BANGGUS_AI_UI = String.raw`<section id="banggus-ai-panel" role="dialog" ar
  var BT=String.fromCharCode(96);
  var LOGO='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>';
  var SUGGEST=['Tulis caption promosi yang singkat dan menarik','Jelaskan sesuatu dengan bahasa yang sederhana','Bantu saya memperbaiki kode program','Beri ide konten video pendek'];
- var TEXT_EXT=/\.(txt|md|csv|json|js|html|css|py|log)$/i;
+ var TEXT_EXT=/\.(txt|md|markdown|csv|tsv|json|jsonc|js|mjs|cjs|jsx|ts|tsx|html|htm|css|scss|sass|less|py|java|kt|kts|php|rb|go|rs|c|h|cpp|hpp|cc|cs|swift|dart|lua|sh|bash|zsh|bat|ps1|sql|xml|yml|yaml|toml|ini|cfg|conf|log|vue|svelte|r|pl|gradle|properties)$/i;
  var state={file:null,image:null,history:[],msgs:[],settings:null,adminSettings:null,busy:false,restoredFor:null,adminLoaded:false};
  function el(id){return document.getElementById(id);}
  function auth(){return {username:localStorage.getItem('savedUsername')||'',token:localStorage.getItem('authToken')||''};}
@@ -3051,7 +3057,12 @@ const BANGGUS_AI_UI = String.raw`<section id="banggus-ai-panel" role="dialog" ar
  function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
  function chatKey(){return 'banggus_ai_chat_'+(auth().username||'tamu');}
  function modelKey(){return 'banggus_ai_model_'+(auth().username||'tamu');}
- function saveChat(){try{localStorage.setItem(chatKey(),JSON.stringify(state.msgs.slice(-40)));}catch(e){}}
+ function saveChat(){
+  function strip(m){var c=Object.assign({},m);if(c.files)c.files=c.files.map(function(f){return {name:f.name,size:f.size,mime:f.mime,b64:f.b64||''};});return c;}
+  var list=state.msgs.slice(-40).map(strip);
+  try{localStorage.setItem(chatKey(),JSON.stringify(list));}
+  catch(e){try{localStorage.setItem(chatKey(),JSON.stringify(list.map(function(m){if(m.files)m.files=m.files.map(function(f){return {name:f.name,size:f.size,mime:f.mime,b64:''};});return m;})));}catch(e2){}}
+ }
  function loadChat(){try{var r=JSON.parse(localStorage.getItem(chatKey())||'[]');return Array.isArray(r)?r:[];}catch(e){return [];}}
  function fmtTime(t){try{return new Date(t).toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'});}catch(e){return '';}}
  function fmtDateTime(t){try{return new Date(t).toLocaleString('id-ID',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});}catch(e){return '';}}
@@ -3146,11 +3157,14 @@ const BANGGUS_AI_UI = String.raw`<section id="banggus-ai-panel" role="dialog" ar
     var max=1280,w=img.naturalWidth||1,h=img.naturalHeight||1,s=Math.min(1,max/Math.max(w,h));
     var c=document.createElement('canvas');c.width=Math.max(1,Math.round(w*s));c.height=Math.max(1,Math.round(h*s));
     c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+    var tk=Math.min(1,320/Math.max(w,h)),tc=document.createElement('canvas');tc.width=Math.max(1,Math.round(w*tk));tc.height=Math.max(1,Math.round(h*tk));
+    var tx=tc.getContext('2d');tx.fillStyle='#fff';tx.fillRect(0,0,tc.width,tc.height);tx.drawImage(img,0,0,tc.width,tc.height);
+    var thumb=tc.toDataURL('image/jpeg',0.7);
     URL.revokeObjectURL(url);
     var isPng=/png/i.test(file.type)||/\.png$/i.test(file.name||'');
     var out=isPng?c.toDataURL('image/png'):jpegOf(c,0.85);
     if(out.length>3500000)out=jpegOf(c,0.8);
-    resolve({name:file.name||'foto',data:out,preview:out});
+    resolve({name:file.name||'foto',data:out,preview:out,thumb:thumb});
    };
    img.onerror=function(){URL.revokeObjectURL(url);reject(new Error('Gagal membaca foto. Pastikan formatnya PNG atau JPG.'));};
    img.src=url;
@@ -3178,7 +3192,7 @@ const BANGGUS_AI_UI = String.raw`<section id="banggus-ai-panel" role="dialog" ar
  function welcome(){
   var root=el('banggus-ai-messages');root.innerHTML='';
   var w=document.createElement('div');w.className='bai-welcome';
-  w.innerHTML='<div class="bai-logo bai-logo-lg">'+LOGO+'</div><h2>Halo, ada yang bisa dibantu?</h2><p>Tanya apa saja, minta dibuatkan teks, atau lampirkan file teks, kirim foto (PNG/JPG), atau ambil foto langsung dari kamera.</p><div class="bai-chips"></div>';
+  w.innerHTML='<div class="bai-logo bai-logo-lg">'+LOGO+'</div><h2>Halo, ada yang bisa dibantu?</h2><p>Tanya apa saja, kirim file kode untuk diperbaiki (hasilnya dikirim balik sebagai file yang bisa langsung diunduh), kirim foto (PNG/JPG), atau ambil foto dari kamera.</p><div class="bai-chips"></div>';
   var chips=w.querySelector('.bai-chips');
   SUGGEST.forEach(function(s){
    var b=document.createElement('button');b.type='button';b.className='bai-chip';b.textContent=s;
@@ -3187,26 +3201,40 @@ const BANGGUS_AI_UI = String.raw`<section id="banggus-ai-panel" role="dialog" ar
   });
   root.appendChild(w);
  }
+ function human(n){n=Number(n)||0;return n<1024?n+' B':n<1048576?Math.max(1,Math.round(n/1024))+' KB':(n/1048576).toFixed(1)+' MB';}
+ function b64ToUrl(b64,mime){
+  try{var bin=atob(b64),u=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return URL.createObjectURL(new Blob([u],{type:mime||'text/plain'}));}catch(e){return '';}
+ }
+ function fileCard(f){
+  var url=f.url||(f.b64?b64ToUrl(f.b64,f.mime):'');
+  if(url&&!f.url)f.url=url;
+  var a=document.createElement(url?'a':'div');a.className='bai-fcard'+(url?'':' off');
+  if(url){a.href=url;a.download=f.name||'file.txt';}
+  a.innerHTML='<span class="bai-fic">FILE</span><span class="bai-fmeta"><b></b><i></i></span>'+(url?'<span class="bai-fdl">Unduh</span>':'');
+  a.querySelector('b').textContent=f.name||'file';
+  a.querySelector('i').textContent=human(f.size)+(url?'':' \u00b7 tidak tersimpan setelah halaman dimuat ulang');
+  return a;
+ }
  function addMsg(role,content,o){
   o=o||{};
   var root=el('banggus-ai-messages');
   var w=root.querySelector('.bai-welcome');if(w)w.remove();
   var row=document.createElement('div');
   row.className='bai-msg bai-'+role+(o.error?' bai-err':'');
-  row.setAttribute('data-raw',content);
+  var raw=o.raw!=null?o.raw:content;
+  row.setAttribute('data-raw',raw);
   if(role==='assistant'){var av=document.createElement('div');av.className='bai-av';av.textContent='B';row.appendChild(av);}
   var body=document.createElement('div');body.className='bai-body';
-  var bub=document.createElement('div');bub.className='bai-bubble';
-  if(role==='user')bub.textContent=content;else bub.innerHTML=render(content);
-  if(o.image){var im=document.createElement('img');im.className='bai-msg-img';im.src=o.image;im.alt='Foto terkirim';bub.insertBefore(im,bub.firstChild);}
-  body.appendChild(bub);
-  if(o.file&&o.file.url){
-   var a=document.createElement('a');a.className='bai-file';a.href=o.file.url;a.download=o.file.name||'banggus.txt';
-   a.textContent='\u2b07 Unduh '+(o.file.name||'file');body.appendChild(a);
+  if(content||o.image){
+   var bub=document.createElement('div');bub.className='bai-bubble';
+   if(content){if(role==='user')bub.textContent=content;else bub.innerHTML=render(content);}
+   if(o.image){var im=document.createElement('img');im.className='bai-msg-img';im.src=o.image;im.alt='Foto terkirim';bub.insertBefore(im,bub.firstChild);}
+   body.appendChild(bub);
   }
+  (o.files||[]).forEach(function(f){body.appendChild(fileCard(f));});
   var meta=document.createElement('div');meta.className='bai-meta';
   var ts=document.createElement('span');ts.textContent=fmtTime(o.time||Date.now());meta.appendChild(ts);
-  if(role==='assistant'&&!o.error){
+  if(!o.error&&String(raw).trim()){
    var cb=document.createElement('button');cb.type='button';cb.className='bai-copy';cb.setAttribute('data-copy','msg');cb.textContent='Salin';meta.appendChild(cb);
   }
   body.appendChild(meta);row.appendChild(body);root.appendChild(row);scrollEnd();
@@ -3224,10 +3252,10 @@ const BANGGUS_AI_UI = String.raw`<section id="banggus-ai-panel" role="dialog" ar
  function restore(){
   var saved=loadChat();
   state.msgs=saved;
-  state.history=saved.slice(-12).map(function(m){return {role:m.role,content:m.content};});
+  state.history=saved.slice(-12).map(function(m){return {role:m.role,content:m.content||(m.files&&m.files.length?'[file: '+m.files[0].name+']':'')};});
   var root=el('banggus-ai-messages');root.innerHTML='';
   if(!saved.length){welcome();return;}
-  saved.forEach(function(m){addMsg(m.role,m.content,{time:m.t});});
+  saved.forEach(function(m){addMsg(m.role,m.content,{time:m.t,files:m.files,image:m.thumb||null});});
  }
 
  /* ===== Jaringan ===== */
@@ -3247,7 +3275,7 @@ const BANGGUS_AI_UI = String.raw`<section id="banggus-ai-panel" role="dialog" ar
    state.settings=d;
    var sel=el('banggus-ai-model'),want=sel.value||localStorage.getItem(modelKey())||'';
    sel.innerHTML='';
-   (d.models||[]).forEach(function(m){var o=document.createElement('option');o.value=m.id;o.textContent=(m.vipOnly?'[VIP] ':'')+m.name+(m.speed?' \u00b7 '+m.speed:'')+(m.locked?' \ud83d\udd12':'');if(m.locked)o.dataset.locked='1';sel.appendChild(o);});
+   (d.models||[]).forEach(function(m){var o=document.createElement('option');o.value=m.id;o.textContent=(m.vipOnly?'[VIP] ':'')+m.name+(m.locked?' \ud83d\udd12':'');if(m.locked)o.dataset.locked='1';sel.appendChild(o);});
    if(want&&Array.prototype.some.call(sel.options,function(o){return o.value===want;}))sel.value=want;
    var curOpt=sel.options[sel.selectedIndex];
    if(curOpt&&curOpt.dataset.locked){for(var qi=0;qi<sel.options.length;qi++){if(!sel.options[qi].dataset.locked){sel.selectedIndex=qi;break;}}}
@@ -3266,41 +3294,24 @@ const BANGGUS_AI_UI = String.raw`<section id="banggus-ai-panel" role="dialog" ar
    var ad=await ar.json();
    if(!ad.success)throw new Error(ad.message||'Gagal');
    state.adminSettings=ad.settings;state.adminLoaded=true;
-   el('banggus-ai-enabled').checked=ad.settings.enabled!==false;
-   el('banggus-free-level').value=ad.settings.freeLevel||'medium';
-   el('banggus-vip-level').value=ad.settings.vipLevel||'high';
    renderAdminModels(ad.settings.models||[]);
   }catch(e){adminNote('Gagal memuat pengaturan admin.',true);}
  }
  function adminNote(text,bad){var n=el('banggus-ai-admin-note');n.textContent=text;n.className=bad?'bad':'';clearTimeout(adminNote.t);adminNote.t=setTimeout(function(){n.textContent='';},4000);}
  function collectModels(){
   return Array.from(el('banggus-ai-model-editor').querySelectorAll('.banggus-model-card')).map(function(card){
-   var m={};card.querySelectorAll('[data-field]').forEach(function(x){m[x.dataset.field]=x.type==='checkbox'?x.checked:x.value;});return m;
+   return {id:card.dataset.id,vipOnly:card.querySelector('select').value==='vip'};
   });
  }
  function renderAdminModels(models){
   var root=el('banggus-ai-model-editor');root.innerHTML='';
-  (models||[]).forEach(function(m,index){
-   var card=document.createElement('div');card.className='banggus-model-card';card.dataset.index=String(index);
-   function field(label,key,type,value){
-    var wrap=document.createElement('label');wrap.textContent=label;
-    var input=document.createElement(type==='select'?'select':'input');
-    if(type!=='select')input.type=type;
-    input.dataset.field=key;
-    if(type==='select'){[['low','Rendah'],['medium','Sedang'],['high','Tinggi']].forEach(function(p){var o=document.createElement('option');o.value=p[0];o.textContent=p[1];input.appendChild(o);});}
-    input.value=value==null?'':String(value);wrap.appendChild(input);return wrap;
-   }
-   card.appendChild(field('ID Model','id','text',m.id));
-   card.appendChild(field('Nama model','name','text',m.name));
-   card.appendChild(field('Provider model','providerModel','text',m.providerModel));
-   card.appendChild(field('Level','level','select',m.level||'medium'));
-   card.appendChild(field('Kecepatan','speed','text',m.speed||'normal'));
-   var flags=document.createElement('div');flags.className='model-flags';
-   [['vipOnly','Khusus VIP',!!m.vipOnly],['active','Aktif',m.active!==false]].forEach(function(f){
-    var l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';c.dataset.field=f[0];c.checked=f[2];l.appendChild(c);l.append(' '+f[1]);flags.appendChild(l);
-   });
-   var rm=document.createElement('button');rm.type='button';rm.textContent='Hapus';rm.onclick=function(){card.remove();};flags.appendChild(rm);
-   card.appendChild(flags);root.appendChild(card);
+  (models||[]).forEach(function(m){
+   var card=document.createElement('div');card.className='banggus-model-card';card.dataset.id=m.id;card.style.gridTemplateColumns='1fr auto';card.style.alignItems='center';
+   var nm=document.createElement('b');nm.textContent=m.name;nm.style.fontSize='13px';
+   var sel=document.createElement('select');sel.style.cssText='width:auto;margin:0;padding:7px 10px;background:var(--bg-1);color:inherit;border:1px solid var(--line-2);border-radius:8px;font:inherit;font-size:12.5px';
+   [['all','Semua user'],['vip','Khusus VIP']].forEach(function(p){var o=document.createElement('option');o.value=p[0];o.textContent=p[1];sel.appendChild(o);});
+   sel.value=m.vipOnly?'vip':'all';
+   card.appendChild(nm);card.appendChild(sel);root.appendChild(card);
   });
  }
  function fileToPayload(file){
@@ -3347,12 +3358,6 @@ const BANGGUS_AI_UI = String.raw`<section id="banggus-ai-panel" role="dialog" ar
    var box=el('banggus-ai-admin');box.classList.toggle('open');
    if(box.classList.contains('open')&&!state.adminLoaded)loadAdmin();
   },
-  addModel:function(){
-   var models=collectModels(),id='banggus-model-baru',n=2;
-   while(models.some(function(m){return m.id===id;})){id='banggus-model-baru-'+(n++);}
-   models.push({id:id,name:'Model AI Baru',providerModel:'standard',level:'medium',speed:'normal',vipOnly:false,active:true});
-   renderAdminModels(models);
-  },
   clear:function(){
    state.msgs=[];state.history=[];
    try{localStorage.removeItem(chatKey());}catch(e){}
@@ -3361,7 +3366,7 @@ const BANGGUS_AI_UI = String.raw`<section id="banggus-ai-panel" role="dialog" ar
   fileChanged:function(input){
    var f=input.files&&input.files[0];input.value='';
    if(!f)return;
-   if(!TEXT_EXT.test(f.name))return toast('Hanya file teks yang didukung (.txt, .md, .csv, .json, .js, .html, .css, .py, .log).');
+   if(!TEXT_EXT.test(f.name))return toast('Hanya file teks atau kode yang didukung (.txt, .md, .json, .js, .html, .css, .py, .php, .java, dll).');
    if(f.size>2*1024*1024)return toast('Ukuran file maksimal 2 MB.');
    state.file=f;showAttach();
   },
@@ -3399,19 +3404,28 @@ const BANGGUS_AI_UI = String.raw`<section id="banggus-ai-panel" role="dialog" ar
    var input=el('banggus-ai-input'),message=input.value.trim(),file=state.file,image=state.image;
    if(!message&&!file&&!image)return;
    state.busy=true;
-   var shown=message||(file?('Lampiran: '+file.name):'\ud83d\udcf7 Foto');
-   addMsg('user',shown+(message&&file?'\n\ud83d\udcce '+file.name:''),{image:image?image.preview:null});
+   var uFiles=file?[{name:file.name,size:file.size,mime:'text/plain',url:URL.createObjectURL(file)}]:[];
+   addMsg('user',message,{image:image?image.preview:null,files:uFiles,raw:message});
    input.value='';autoGrow();setBusy(true);typing(true);
    try{
-    var payload={message:message,model:el('banggus-ai-model').value,history:state.history};
-    if(file)payload.file=await fileToPayload(file);
+    var payload={message:message,model:el('banggus-ai-model').value,history:state.history},fileB64='';
+    if(file){payload.file=await fileToPayload(file);fileB64=String(payload.file.data).split(',')[1]||'';}
     if(image)payload.image={name:image.name,data:image.data};
     var d=await post('/api/banggus-ai/chat',payload);
     typing(false);
-    addMsg('assistant',d.response,{file:d.file});
-    var now=Date.now();
-    state.msgs.push({role:'user',content:shown,t:now},{role:'assistant',content:d.response,t:now});
-    state.history.push({role:'user',content:message||(image?'[Pengguna mengirim foto]':'Periksa lampiran')},{role:'assistant',content:d.response});
+    var aFiles=(d.files||[]).map(function(f){return {name:f.name,size:f.size,mime:f.mime,b64:f.data};});
+    addMsg('assistant',d.response,{files:aFiles});
+    var now=Date.now(),LIM=200*1024;
+    var um={role:'user',content:message,t:now},am={role:'assistant',content:d.response,t:now};
+    if(file)um.files=[{name:file.name,size:file.size,mime:'text/plain',b64:file.size<=LIM?fileB64:''}];
+    if(image)um.thumb=image.thumb||'';
+    if(aFiles.length)am.files=aFiles.map(function(f){return {name:f.name,size:f.size,mime:f.mime,b64:f.size<=LIM?f.b64:''};});
+    state.msgs.push(um,am);
+    var hu=message||(file?'Periksa file '+file.name:(image?'Jelaskan foto ini':''));
+    if(file&&message)hu+=' [file terlampir: '+file.name+']';
+    if(image)hu+=d.visionNote?' [Foto dikirim. Hasil analisis foto: '+String(d.visionNote).slice(0,1500)+']':' [Pengguna mengirim foto]';
+    var ha=d.response+(aFiles.length?' [Asisten mengirim file: '+aFiles.map(function(f){return f.name;}).join(', ')+']':'');
+    state.history.push({role:'user',content:hu},{role:'assistant',content:ha});
     state.history=state.history.slice(-12);
     saveChat();
     try{localStorage.setItem(modelKey(),el('banggus-ai-model').value);}catch(e){}
@@ -3424,29 +3438,13 @@ const BANGGUS_AI_UI = String.raw`<section id="banggus-ai-panel" role="dialog" ar
     if(window.innerWidth>760)input.focus();
    }
   },
-  async extend(){
-   try{
-    var d=await post('/api/banggus-ai/extend',{});
-    addMsg('assistant',d.message||'Akses AI diperpanjang.');
-    if(d.quotaInfo&&typeof updateQuotaDisplay==='function'){try{updateQuotaDisplay(d.quotaInfo);}catch(e){}}
-    await load();
-   }catch(e){addMsg('assistant',e.message||'Gagal memperpanjang.',{error:true});}
-  },
   async saveAdmin(){
    try{
-    var cur=Object.assign({},state.adminSettings||{});
-    cur.enabled=el('banggus-ai-enabled').checked;
-    cur.freeLevel=el('banggus-free-level').value;cur.vipLevel=el('banggus-vip-level').value;
-    cur.models=collectModels();
-    if(!cur.models.length)throw new Error('Minimal harus ada satu model AI.');
-    var ids=cur.models.map(function(m){return String(m.id||'').trim();});
-    if(ids.some(function(id,i){return !id||ids.indexOf(id)!==i;}))throw new Error('ID model wajib diisi dan tidak boleh duplikat.');
-    if(cur.models.some(function(m){return !String(m.name||'').trim()||!String(m.providerModel||'').trim();}))throw new Error('Nama dan provider model wajib diisi.');
-    var d=await post('/api/banggus-ai/admin-settings',{settings:cur});
+    var d=await post('/api/banggus-ai/admin-settings',{settings:{models:collectModels()}});
     state.adminSettings=d.settings;adminNote('Pengaturan tersimpan.');await load();
    }catch(e){adminNote('Gagal: '+e.message,true);}
   }
- };
+};
 
  el('banggus-ai-model').addEventListener('change',function(){
   var o=this.options[this.selectedIndex];
@@ -3991,7 +3989,6 @@ const htmlTemplate = `<!DOCTYPE html>
           <div class="section-head">Kirim Magic Link</div>
           <input type="email" id="target-email" placeholder="target@gmail.com" class="inp">
         </div>
-        <div class="cf-inline" style="display:flex;flex-direction:column;align-items:center;gap:6px;margin:0;"><div id="cf-box-am" style="display:flex;justify-content:center;min-height:65px;width:100%;overflow:hidden;"></div><div id="cf-hint-am" style="font-size:11px;color:var(--text-2);text-align:center;">Selesaikan verifikasi Cloudflare di atas.</div></div>
         <button id="btn-send" onclick="handleSendEmail()" class="btn"><span id="send-text">Kirim Magic Link</span></button>
         <div class="divider"></div>
         <div>
@@ -4074,7 +4071,6 @@ const htmlTemplate = `<!DOCTYPE html>
           </div>
         </label>
         <input type="file" id="hd-file-input" accept="image/png,image/jpeg,image/webp" onchange="handleHdFileSelect(event)" style="display:none;">
-        <div class="cf-inline" style="display:flex;flex-direction:column;align-items:center;gap:6px;margin:0 0 8px;"><div id="cf-box-hd" style="display:flex;justify-content:center;min-height:65px;width:100%;overflow:hidden;"></div><div id="cf-hint-hd" style="font-size:11px;color:var(--text-2);text-align:center;">Selesaikan verifikasi Cloudflare di atas.</div></div>
         <div style="display:flex; gap:8px;">
           <button id="btn-generate-hd" onclick="handleGenerateHd()" class="btn btn-hd" style="flex:1;" disabled><span id="hd-btn-text">Generate HD</span></button>
           <button onclick="clearHdPhoto()" class="btn btn-ghost">Reset</button>
@@ -4324,7 +4320,6 @@ const htmlTemplate = `<!DOCTYPE html>
           <div style="font-size:11px;color:var(--text-1);">Fitur ini menggunakan <b>limit request akun yang sama</b>. Satu proses sukses memakai 10 request dari limit request akun.</div>
         </div>
         <div style="margin-top:10px;"><label class="field-label">Referral <span style="color:var(--text-2);font-weight:400;text-transform:none;">(opsional)</span></label><input type="text" id="capcut-referral" placeholder="referral" value="referral" class="inp"></div>
-        <div class="cf-inline" style="display:flex;flex-direction:column;align-items:center;gap:6px;margin:10px 0 0;"><div id="cf-box-cc" style="display:flex;justify-content:center;min-height:65px;width:100%;overflow:hidden;"></div><div id="cf-hint-cc" style="font-size:11px;color:var(--text-2);text-align:center;">Selesaikan verifikasi Cloudflare di atas.</div></div>
         <button id="btn-capcut-pro" onclick="handleCapcutPro()" class="btn" style="width:100%;margin-top:10px;background:linear-gradient(135deg,#7c3aed,#4f46e5);color:white;">Aktifkan CapCut Pro</button>
         <div id="capcut-loading" class="hide" style="font-size:11px;color:var(--text-2);text-align:center;padding:10px;">Memproses...</div>
         <div id="capcut-result" class="hide" style="margin-top:10px;"></div>
@@ -4350,7 +4345,6 @@ const htmlTemplate = `<!DOCTYPE html>
           <div><label class="field-label" id="ig-target-label">URL Postingan Instagram *</label><input type="url" id="ig-target" class="inp" placeholder="https://www.instagram.com/p/..." autocomplete="url"></div>
           <div><label class="field-label" id="ig-quantity-label">Jumlah Likes</label><input type="number" id="ig-quantity" class="inp" value="20" min="1" max="100"><div id="ig-quantity-hint" style="font-size:9.5px;color:var(--text-2);margin-top:3px;">Jumlah sesuai batas layanan Leofame.</div></div>
           <div id="ig-speed-wrap"><label class="field-label">Speed</label><select id="ig-speed" class="inp"><option value="-1">Default</option><option value="0">Normal</option><option value="1">Cepat</option></select></div>
-          <div class="cf-inline" style="display:flex;flex-direction:column;align-items:center;gap:6px;margin:0;"><div id="cf-box-ig" style="display:flex;justify-content:center;min-height:65px;width:100%;overflow:hidden;"></div><div id="cf-hint-ig" style="font-size:11px;color:var(--text-2);text-align:center;">Selesaikan verifikasi Cloudflare di atas.</div></div>
           <button id="btn-instagram-likes" onclick="handleInstagramService()" class="btn" style="background:linear-gradient(135deg,#ec4899,#9333ea);color:white;">Kirim Likes Instagram</button>
         </div>
         <div id="ig-loading" class="hide" style="font-size:11px;color:var(--text-2);text-align:center;padding:10px;">Memproses...</div>
@@ -4369,7 +4363,6 @@ const htmlTemplate = `<!DOCTYPE html>
           <div><label class="field-label">URL Postingan Polling Saluran *</label><input type="url" id="cv-url" class="inp" placeholder="https://whatsapp.com/channel/..." autocomplete="url"></div>
           <div><label class="field-label">Nomor Opsi Vote *</label><input type="number" id="cv-number" class="inp" value="1" min="1" max="9" inputmode="numeric"><div style="font-size:9.5px;color:var(--text-2);margin-top:3px;">Nomor urut opsi pada polling (1 = opsi pertama).</div></div>
           <div><label class="field-label">Jumlah Vote (maks 10)</label><input type="number" id="cv-count" class="inp" value="10" min="1" max="10" inputmode="numeric"><div style="font-size:9.5px;color:var(--text-2);margin-top:3px;">Maksimal 10 vote per proses. 1 vote = 1 request. Limit tetap terpakai meski sebagian vote gagal.</div></div>
-          <div class="cf-inline" style="display:flex;flex-direction:column;align-items:center;gap:6px;margin:0;"><div id="cf-box-cv" style="display:flex;justify-content:center;min-height:65px;width:100%;overflow:hidden;"></div><div id="cf-hint-cv" style="font-size:11px;color:var(--text-2);text-align:center;">Selesaikan verifikasi Cloudflare di atas.</div></div>
           <button id="btn-channel-vote" onclick="handleChannelVote()" class="btn" style="background:linear-gradient(135deg,#3b82f6,#0ea5e9);color:white;">Kirim Vote Saluran</button>
         </div>
         <div id="cv-loading" class="hide" style="font-size:11px;color:var(--text-2);text-align:center;padding:10px;">Mengirim vote saluran...</div>
@@ -4391,7 +4384,6 @@ const htmlTemplate = `<!DOCTYPE html>
           <div><label class="field-label">URL Postingan Saluran WhatsApp *</label><input type="url" id="wr-url" class="inp" placeholder="https://whatsapp.com/channel/ID/POST" autocomplete="url"></div>
           <div><label class="field-label">Emoji Reaction</label><input type="text" id="wr-emojis" class="inp" value="❤️ 👍" placeholder="❤️ 👍 🔥"><div style="font-size:9.5px;color:var(--text-2);margin-top:3px;">Pisahkan beberapa emoji dengan spasi atau koma.</div></div>
           <button id="btn-wr-channel" onclick="handleWhatsAppChannelCheck()" class="btn btn-ghost" style="width:100%;">Cek Saluran</button>
-          <div class="cf-inline" style="display:flex;flex-direction:column;align-items:center;gap:6px;margin:0;"><div id="cf-box-wr" style="display:flex;justify-content:center;min-height:65px;width:100%;overflow:hidden;"></div><div id="cf-hint-wr" style="font-size:11px;color:var(--text-2);text-align:center;">Selesaikan verifikasi Cloudflare di atas.</div></div>
           <button id="btn-wr-send" onclick="handleWhatsAppReact()" class="btn" style="width:100%;background:linear-gradient(135deg,#16a34a,#059669);color:white;">Kirim React</button>
         </div>
         <div id="wr-loading" class="hide" style="font-size:11px;color:var(--text-2);text-align:center;padding:10px;">Memproses...</div>
@@ -4415,7 +4407,6 @@ const htmlTemplate = `<!DOCTYPE html>
           <div class="mono" style="font-size:12px;color:var(--text-2);white-space:nowrap;"><span id="netflix-stock-count" style="font-weight:800;font-size:13px;">Memuat</span> stok</div>
         </div>
         <div style="margin-top:12px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg-0);font-size:11px;color:var(--text-1);">Generate link token Netflix dari stok admin. Satu kali generate menggunakan <b>10 request</b> dari limit akun yang sama.</div>
-        <div class="cf-inline" style="display:flex;flex-direction:column;align-items:center;gap:6px;margin:10px 0 0;"><div id="cf-box-nf" style="display:flex;justify-content:center;min-height:65px;width:100%;overflow:hidden;"></div><div id="cf-hint-nf" style="font-size:11px;color:var(--text-2);text-align:center;">Selesaikan verifikasi Cloudflare di atas.</div></div>
         <button id="btn-netflix-generate" onclick="handleNetflixGenerate()" class="btn" style="width:100%;margin-top:12px;background:linear-gradient(135deg,#e50914,#9f0712);color:#fff;">Generate Netflix Premium</button>
         <div id="netflix-loading" class="hide" style="font-size:11px;color:var(--text-2);text-align:center;padding:10px;">Mengambil token secara acak...</div>
         <div id="netflix-result" class="hide" style="margin-top:10px;"></div>
@@ -4879,8 +4870,6 @@ function cfMount(key) {
     st.busy = false;
   })();
 }
-var CF_VIEW_KEY = { generator: 'am', hdfoto: 'hd', capcutpro: 'cc', instagramLikes: 'ig', channelVote: 'cv', whatsappReact: 'wr', netflixPremium: 'nf' };
-function cfMountView(viewName) { var k = CF_VIEW_KEY[viewName]; if (k) cfMount(k); }
 async function askCfToken(key) {
   if (key && document.getElementById('cf-box-' + key)) {
     cfMount(key);
@@ -5270,7 +5259,6 @@ function switchView(viewName) {
   { const dr = document.getElementById('nav-drawer'); if (dr && dr.classList.contains('open')) toggleMenu(); }
   ['terminal-view','section-profile','section-announcement','section-chat','section-admin','section-request','section-vipshop','section-hdfoto','section-orders','section-contact','section-analytics','section-capcutpro','section-instagramLikes','section-channelVote','section-whatsappReact','section-netflixPremium'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.add('hide'); });
   stopNetflixStockPolling();
-  setTimeout(function() { cfMountView(viewName); }, 60);
   if (viewName === 'generator') document.getElementById('terminal-view').classList.remove('hide');
   else if (viewName === 'orders') { document.getElementById('section-orders').classList.remove('hide'); loadMyOrders(); }
   else if (viewName === 'hdfoto') { document.getElementById('section-hdfoto').classList.remove('hide'); updateHdQuotaDisplay(); }
@@ -5318,8 +5306,6 @@ async function loadCapcutAccess() {
 
 async function handleCapcutPro() {
   if (!loggedInUsername) return showToast('Harus login!', 'error');
-  const cfToken = await askCfToken('cc');
-  if (!cfToken) return;
   const btn = document.getElementById('btn-capcut-pro');
   const loading = document.getElementById('capcut-loading');
   const result = document.getElementById('capcut-result');
@@ -5327,7 +5313,7 @@ async function handleCapcutPro() {
   try {
     const token = localStorage.getItem('authToken') || '';
     const referral = String(document.getElementById('capcut-referral')?.value || 'referral').trim() || 'referral';
-    const url = '/api/capcut-pro?username=' + encodeURIComponent(loggedInUsername) + '&token=' + encodeURIComponent(token) + '&referral=' + encodeURIComponent(referral) + '&cf_token=' + encodeURIComponent(cfToken);
+    const url = '/api/capcut-pro?username=' + encodeURIComponent(loggedInUsername) + '&token=' + encodeURIComponent(token) + '&referral=' + encodeURIComponent(referral) ;
     const res = await fetch(url);
     const data = await res.json();
     showApiResp(result, data, 'CapCut Pro', 'capcut');
@@ -5420,8 +5406,6 @@ async function handleInstagramService() {
     if (!Number.isInteger(quantity) || quantity < (meta.qtyMin || 1) || quantity > meta.qtyMax)
       return showToast(meta.qtyMin === meta.qtyMax ? 'Hanya boleh memesan ' + meta.qtyMin + ' followers.' : 'Jumlah followers harus antara ' + (meta.qtyMin || 1) + ' sampai ' + meta.qtyMax + '.', 'error');
   }
-  const cfToken = await askCfToken('ig');
-  if (!cfToken) return;
   const btn = document.getElementById('btn-instagram-likes');
   const loading = document.getElementById('ig-loading');
   const result = document.getElementById('ig-result');
@@ -5429,7 +5413,7 @@ async function handleInstagramService() {
   try {
     const res = await fetch('/api/instagram', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: loggedInUsername, token: localStorage.getItem('authToken') || '', service: key, target, quantity, speed, cfToken })
+      body: JSON.stringify({ username: loggedInUsername, token: localStorage.getItem('authToken') || '', service: key, target, quantity, speed })
     });
     const data = await res.json();
     showApiResp(result, data, 'Suntik Sosmed', 'instagram');
@@ -5470,8 +5454,6 @@ async function handleChannelVote() {
     return showToast('Nomor opsi vote harus angka mulai dari 1.', 'error');
   if (!Number.isInteger(count) || count < 1 || count > 10)
     return showToast('Jumlah vote harus antara 1 sampai 10.', 'error');
-  const cfToken = await askCfToken('cv');
-  if (!cfToken) return;
   const btn = document.getElementById('btn-channel-vote');
   const loading = document.getElementById('cv-loading');
   const result = document.getElementById('cv-result');
@@ -5481,7 +5463,7 @@ async function handleChannelVote() {
     try {
       const res = await fetch('/api/channel-vote', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: loggedInUsername, token: localStorage.getItem('authToken') || '', url: url, number: number, count: count, cfToken: cfToken })
+        body: JSON.stringify({ username: loggedInUsername, token: localStorage.getItem('authToken') || '', url: url, number: number, count: count })
       });
       data = await res.json();
     } catch (e) {
@@ -5561,12 +5543,10 @@ async function handleWhatsAppReact() {
   const url = String(document.getElementById('wr-url').value || '').trim();
   const emojis = String(document.getElementById('wr-emojis').value || '❤️ 👍').trim();
   if (!url) return showToast('Masukkan URL postingan saluran WhatsApp.', 'error');
-  const cfToken = await askCfToken('wr');
-  if (!cfToken) return;
   const btn = document.getElementById('btn-wr-send'), loading = document.getElementById('wr-loading');
   btn.disabled = true; loading.textContent = 'Mengirim reaction WhatsApp...'; loading.classList.remove('hide'); document.getElementById('wr-result').classList.add('hide');
   try {
-    const r = await fetch('/api/whatsapp-react', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({...whatsappReactAuth(), url, emojis, cfToken}) });
+    const r = await fetch('/api/whatsapp-react', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({...whatsappReactAuth(), url, emojis}) });
     const d = await r.json();
     if (d.quotaInfo) updateQuotaDisplay(d.quotaInfo);
     showApiResp(document.getElementById('wr-result'), d, 'React WhatsApp', 'whatsapp-react');
@@ -5667,12 +5647,10 @@ async function loadNetflixHistory() {
 }
 async function handleNetflixGenerate() {
   if (!loggedInUsername) return showToast('Silakan login terlebih dahulu','error');
-  const cfToken = await askCfToken('nf');
-  if (!cfToken) return;
   const btn=document.getElementById('btn-netflix-generate'), loading=document.getElementById('netflix-loading'), result=document.getElementById('netflix-result');
   btn.disabled=true; loading.classList.remove('hide'); result.classList.add('hide');
   try {
-    const r=await fetch('/api/netflix/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign(netflixAuthPayload(), { cfToken }))});
+    const r=await fetch('/api/netflix/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(netflixAuthPayload())});
     const d=await r.json(); if (!d.success) { const er = new Error(d.message || 'Generate gagal'); er.apiData = d; throw er; }
     result.innerHTML='<div style="padding:12px;border:1px solid rgba(34,197,94,.35);border-radius:10px;background:var(--ok-soft);"><div style="font-size:11px;font-weight:800;color:var(--ok);">Token berhasil diberikan</div><div class="mono" style="font-size:11px;word-break:break-all;margin-top:8px;">'+escapeHtml(d.link)+'</div><div style="display:flex;gap:7px;margin-top:10px;"><button class="btn btn-sm" data-link="'+escapeHtml(d.link).replace(/"/g,'&quot;')+'" onclick="copyNetflixLink(this.dataset.link)">Salin Link</button><a class="btn btn-ghost btn-sm" href="'+escapeHtml(d.link)+'" target="_blank" rel="noopener noreferrer" style="text-decoration:none;display:inline-flex;align-items:center;">Buka Link ↗</a></div></div>';
     result.insertAdjacentHTML('beforeend', apiRespBlockHtml(d, 'Netflix Premium', 'netflix')); result.classList.remove('hide'); if (d.quotaInfo) updateQuotaDisplay(d.quotaInfo); showToast('Netflix Premium berhasil di-generate','success'); await loadNetflixHistory();
@@ -6092,8 +6070,6 @@ async function handleGenerateHd() {
   if (!loggedInUsername) return showToast('Harus login!', 'error');
   if (!guardServerOnline('HD Foto')) return;
   if (!hdSelectedDataUrl) return showToast('Upload foto dulu!', 'error');
-  const cfToken = await askCfToken('hd');
-  if (!cfToken) return;
   const btn = document.getElementById('btn-generate-hd');
   const btnText = document.getElementById('hd-btn-text');
   const loadingEl = document.getElementById('hd-loading');
@@ -6114,7 +6090,7 @@ async function handleGenerateHd() {
     if (!quotaData.success) throw new Error(quotaData.message || 'Gagal cek');
     if (!quotaData.allowed) throw new Error(quotaData.message || 'Limit request habis!');
     statusText.innerText = 'Meng-HD-kan foto...'; logText.innerText = 'Uploading & upscaling...';
-    const genRes = await fetch('/api/hd/upscale', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ username: loggedInUsername, image: hdSelectedDataUrl, fileName: hdSelectedFileName, cfToken }) });
+    const genRes = await fetch('/api/hd/upscale', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ username: loggedInUsername, image: hdSelectedDataUrl, fileName: hdSelectedFileName }) });
     const genData = await genRes.json();
     showApiResp(document.getElementById('hd-api-response'), genData, 'HD Foto', 'hd');
     if (genData.success && genData.after) {
@@ -6392,7 +6368,6 @@ function applySession(data) {
   isVipUser = data.isVip || false;
   document.getElementById('auth-view').classList.add('hide');
   document.getElementById('terminal-view').classList.remove('hide');
-  setTimeout(function() { cfMount('am'); }, 80);
   document.getElementById('menu-btn').classList.remove('hide');
   document.getElementById('logged-username').innerText = data.username;
   { const ua = document.getElementById('user-avatar'); if (ua) ua.innerText = data.username.charAt(0).toUpperCase(); }
@@ -8137,8 +8112,6 @@ async function handleSendEmail() {
   const email = document.getElementById('target-email').value.trim();
   if (!email) return showToast('Masukkan email!', 'error');
   if (!guardServerOnline('Alight Motion')) return;
-  const cfToken = await askCfToken('am');
-  if (!cfToken) return;
   const btn = document.getElementById('btn-send');
   const sendText = document.getElementById('send-text');
   btn.disabled = true; sendText.innerText = 'Mengirim...';
@@ -8146,7 +8119,7 @@ async function handleSendEmail() {
   const resultText = document.getElementById('result-text');
   resultBox.classList.remove('hide'); resultText.innerText = 'Memproses...';
   try {
-    const res = await fetch('/api/magiclink', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ username: loggedInUsername, email, cfToken }) });
+    const res = await fetch('/api/magiclink', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ username: loggedInUsername, email }) });
     const data = await res.json();
     if (data.success) {
       sendText.innerText = 'Kirim Magic Link';
@@ -8447,58 +8420,54 @@ function readBody(req) {
 
 
 // ================= BANGGUS AI =================
-// Provider DeepAI mengikuti fungsi deepaiChat yang diberikan pengguna (tanpa AI_API_KEY environment).
+// Provider model teks: API Kyzz (POST {"prompt": "..."} dengan header X-apikey).
+// Kunci API sebaiknya disimpan di environment variable KYZZ_API_KEY (nilai di bawah hanya cadangan).
+// Foto dibaca lewat langkah "vision" terpisah (DeepAI / BANGGUS_VISION_URL), hasilnya diteruskan ke model terpilih.
+const KYZZ_AI_BASE = 'https://api.kyzznekoo.my.id/api/ai/';
+const KYZZ_AI_KEY = String(process.env.KYZZ_API_KEY || 'sk_xof_c55534e72b71ed35f19e214cdd8d4717');
+const KYZZ_AI_UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36';
+// Naikkan angka ini bila daftar model bawaan diganti, agar daftar model lama di database otomatis diganti.
+const BANGGUS_MODELS_VERSION = 2;
+function kyzzModel(slug, name, level, speed) {
+  return { id: slug.replace(/[^a-zA-Z0-9_-]/g, '-'), name, providerModel: slug, level, speed, vipOnly: false, active: true };
+}
 const BANGGUS_AI_DEFAULTS = {
   enabled: true,
-  freeDailyLimit: 20,
-  extensionHours: 24,
-  extensionCost: 20,
   freeLevel: 'medium',
   vipLevel: 'high',
   models: [
-    { id: 'banggus-2.8', name: 'Banggus 2.8', providerModel: 'standard', level: 'high', speed: 'cepat', vipOnly: false, active: true },
-    { id: 'banggus-2.5', name: 'Banggus 2.5', providerModel: 'standard', level: 'medium', speed: 'normal', vipOnly: false, active: true }
+    kyzzModel('gpt-4o-landing', 'GPT-4o', 'high', 'normal'),
+    kyzzModel('claude-haiku-4.5-landing', 'Claude Haiku 4.5', 'high', 'cepat'),
+    kyzzModel('deepseek-v-3-2-landing', 'DeepSeek V3.2 (Landing)', 'high', 'normal'),
+    kyzzModel('llama-3.3-70b-instruct', 'Llama 3.3 70B Instruct', 'medium', 'normal'),
+    kyzzModel('gpt-oss-120b', 'GPT-OSS 120B', 'high', 'normal'),
+    kyzzModel('gpt-5-nano', 'GPT-5 Nano', 'medium', 'cepat'),
+    kyzzModel('deepseek', 'DeepSeek', 'medium', 'normal'),
+    kyzzModel('gemma-4', 'Gemma 4', 'medium', 'normal'),
+    kyzzModel('gpt-4.1-nano', 'GPT-4.1 Nano', 'medium', 'cepat'),
+    kyzzModel('gemini-2.5-flash-lite', 'Gemini 2.5 Flash Lite', 'medium', 'cepat'),
+    kyzzModel('deepseek-v3.2', 'DeepSeek V3.2', 'high', 'normal')
   ]
 };
-const BANGGUS_FILES_DIR = path.join(os.tmpdir(), 'banggus-ai-files');
-if (!fs.existsSync(BANGGUS_FILES_DIR)) fs.mkdirSync(BANGGUS_FILES_DIR, { recursive: true });
-setInterval(() => {
-  try {
-    const now = Date.now();
-    for (const f of fs.readdirSync(BANGGUS_FILES_DIR)) {
-      const fp = path.join(BANGGUS_FILES_DIR, f);
-      try { if (now - fs.statSync(fp).mtimeMs > 60 * 60 * 1000) fs.unlinkSync(fp); } catch (e) {}
-    }
-  } catch (e) {}
-}, 30 * 60 * 1000).unref();
 
 async function getBanggusAiSettings() {
   const snap = await get(child(ref(db), 'settings/banggusAI'));
-  const saved = snap.exists() ? snap.val() : {};
-  return {
-    ...BANGGUS_AI_DEFAULTS, ...saved,
-    models: Array.isArray(saved.models) && saved.models.length ? saved.models : BANGGUS_AI_DEFAULTS.models
-  };
+  const saved = snap.exists() ? (snap.val() || {}) : {};
+  // Daftar model tetap (BANGGUS_AI_DEFAULTS). Admin hanya mengatur: khusus VIP atau semua user.
+  const vipById = {};
+  if (Number(saved.modelsVersion) === BANGGUS_MODELS_VERSION && Array.isArray(saved.models)) saved.models.forEach(m => { if (m && m.id) vipById[m.id] = m.vipOnly === true || m.vipOnly === 'true'; });
+  return { enabled: true, freeLevel: 'high', vipLevel: 'high', models: BANGGUS_AI_DEFAULTS.models.map(m => ({ ...m, vipOnly: vipById[m.id] === true })) };
 }
 async function saveBanggusAiSettings(settings) {
+  const given = {};
+  (Array.isArray(settings.models) ? settings.models : []).forEach(m => { if (m && m.id) given[String(m.id)] = m.vipOnly === true || m.vipOnly === 'true'; });
+  const current = await getBanggusAiSettings();
   const safe = {
-    enabled: settings.enabled !== false,
-    freeDailyLimit: Math.max(1, Math.min(500, Number(settings.freeDailyLimit) || 20)),
-    extensionHours: Math.max(1, Math.min(720, Number(settings.extensionHours) || 24)),
-    extensionCost: Math.max(1, Math.min(100000, Number(settings.extensionCost) || 20)),
-    freeLevel: ['low','medium','high'].includes(settings.freeLevel) ? settings.freeLevel : 'medium',
-    vipLevel: ['low','medium','high'].includes(settings.vipLevel) ? settings.vipLevel : 'high',
-    models: (Array.isArray(settings.models) ? settings.models : []).slice(0, 30).map(m => ({
-      id: String(m.id || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0,40),
-      name: String(m.name || 'Banggus AI').slice(0,60),
-      providerModel: String(m.providerModel || 'standard').slice(0,100),
-      level: ['low','medium','high'].includes(m.level) ? m.level : 'medium',
-      speed: String(m.speed || 'normal').slice(0,30),
-      vipOnly: !!m.vipOnly, active: m.active !== false
-    })).filter(m => m.id)
+    modelsVersion: BANGGUS_MODELS_VERSION,
+    models: current.models.map(m => ({ id: m.id, vipOnly: m.id in given ? given[m.id] : !!m.vipOnly }))
   };
   await set(ref(db, 'settings/banggusAI'), safe);
-  return safe;
+  return await getBanggusAiSettings();
 }
 function banggusLevelGuide(level) {
   if (level === 'low') return 'Jawab sederhana dan singkat. Fokus pada pertanyaan dasar.';
@@ -8516,14 +8485,16 @@ async function banggusAuth(body) {
   const user = await getUserFromDb(username);
   return user ? { username, user } : null;
 }
-function banggusDataUrl(file) {
+// Membaca file teks/kode yang dikirim user (base64 dari browser). File biner (PDF, Office, zip, dll) ditolak.
+function banggusTextFile(file) {
   if (!file || typeof file.data !== 'string') return null;
-  const raw = file.data.replace(/^data:[^,]+,/, '');
+  const raw = file.data.replace(/^data:[^,]*,/, '');
   if (raw.length > 3 * 1024 * 1024) throw safeErr('File terlalu besar (maksimal 2 MB).');
   const buf = Buffer.from(raw, 'base64');
-  const type = String(file.type || 'application/octet-stream').toLowerCase();
-  if (!/^(image\/(png|jpeg|webp|gif)|text\/plain|application\/pdf)$/.test(type)) throw safeErr('Format lampiran belum didukung.');
-  return { data: raw, type, name: String(file.name || 'lampiran').replace(/[^\w.\-]/g,'_').slice(0,100), buffer: buf };
+  if (!buf.length) throw safeErr('File kosong.');
+  if (buf.subarray(0, 4000).includes(0)) throw safeErr('AI hanya bisa membaca file teks atau kode (bukan file biner seperti PDF, Word, atau zip).');
+  const name = String(file.name || 'lampiran.txt').split(/[\\/]/).pop().replace(/[^\w.\- ]/g, '_').replace(/\s+/g, '_').slice(0, 100) || 'lampiran.txt';
+  return { name, buffer: buf, text: buf.toString('utf8') };
 }
 const BANGGUS_DEFAULT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 function deepaiHash(input) {
@@ -8594,10 +8565,143 @@ async function deepaiChat(prompt, options = {}) {
   console.error('[BANGGUS AI] Provider gagal:', lastErr && lastErr.message);
   throw safeErr('Layanan AI sedang sibuk atau tidak merespons. Coba lagi sebentar lagi.');
 }
-async function banggusCallProvider(messages, modelName) {
-  const result = await deepaiChat('', { model: modelName || 'standard', chatStyle: 'chat', language: 'id', history: messages });
-  if (!result.response) throw safeErr('AI tidak memberikan jawaban.');
-  return result.response;
+// ---- Pemanggilan model teks (API Kyzz) ----
+function kyzzPickText(v, depth) {
+  depth = depth || 0;
+  if (v == null || depth > 5) return '';
+  if (typeof v === 'string') return v;
+  if (Array.isArray(v)) { for (const x of v) { const t = kyzzPickText(x, depth + 1); if (t) return t; } return ''; }
+  if (typeof v === 'object') {
+    for (const k of ['result', 'response', 'answer', 'reply', 'output', 'text', 'content', 'completion', 'choices', 'data', 'message']) {
+      if (k in v) { const t = kyzzPickText(v[k], depth + 1); if (t) return t; }
+    }
+  }
+  return '';
+}
+async function kyzzCallModel(slug, prompt) {
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(String(slug || ''))) throw safeErr('Model AI tidak valid. Hubungi admin.');
+  let lastErr = null;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const r = await fetch(KYZZ_AI_BASE + encodeURIComponent(slug), {
+        method: 'POST',
+        headers: { 'User-Agent': KYZZ_AI_UA, 'Content-Type': 'application/json', 'X-apikey': KYZZ_AI_KEY },
+        body: JSON.stringify({ prompt }),
+        signal: AbortSignal.timeout(90000)
+      });
+      const raw = await r.text();
+      let data = null; try { data = JSON.parse(raw); } catch (e) { data = null; }
+      if (!r.ok) {
+        lastErr = new Error('HTTP ' + r.status + ': ' + raw.slice(0, 200));
+        if (r.status >= 500 || r.status === 429) { await new Promise(rs => setTimeout(rs, 900)); continue; }
+        break;
+      }
+      const text = String(data ? kyzzPickText(data) : raw).trim();
+      if (data && (data.status === false || data.success === false || (data.error && !text))) {
+        lastErr = new Error('Provider menolak: ' + raw.slice(0, 200));
+        break;
+      }
+      if (!text) { lastErr = new Error('Respons kosong'); continue; }
+      return text;
+    } catch (e) {
+      lastErr = e;
+      if (attempt < 2) await new Promise(rs => setTimeout(rs, 700));
+    }
+  }
+  console.error('[BANGGUS AI] Provider gagal (' + slug + '):', lastErr && lastErr.message);
+  throw safeErr('Layanan AI sedang sibuk atau tidak merespons. Coba lagi sebentar lagi atau pilih model lain.');
+}
+// API model hanya menerima satu field "prompt", jadi sistem + riwayat + pesan digabung menjadi satu teks.
+const BANGGUS_MAX_PROMPT_CHARS = 80000;
+function banggusBuildPrompt(system, history, userContent) {
+  const head = system + '\n\n';
+  const tail = '=== PESAN PENGGUNA SEKARANG ===\n' + userContent + '\n\nTulis jawabanmu sebagai Asisten:';
+  const lines = history.map(m => (m.role === 'assistant' ? 'Asisten: ' : 'Pengguna: ') + m.content);
+  let budget = BANGGUS_MAX_PROMPT_CHARS - head.length - tail.length - 60;
+  const kept = [];
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (lines[i].length + 1 > budget) break;
+    budget -= lines[i].length + 1;
+    kept.unshift(lines[i]);
+  }
+  return head + (kept.length ? '=== RIWAYAT PERCAKAPAN ===\n' + kept.join('\n') + '\n\n' : '') + tail;
+}
+function banggusSystemPrompt(level) {
+  return 'Nama kamu Banggus, asisten AI Banggus. Jika ditanya siapa kamu, jawab: "Halo juga, saya asisten AI Banggus, ada yang bisa dibantu?" ' +
+    'Selalu gunakan bahasa Indonesia kecuali diminta lain. ' + banggusLevelGuide(level) + '\n' +
+    'ATURAN FILE: Kamu bisa mengirim file ke pengguna. Jika pengguna meminta dibuatkan file, atau pengguna mengirim file kode/teks untuk diperbaiki atau diubah, ' +
+    'tulis file hasilnya secara LENGKAP (bukan potongan) dengan format persis seperti ini:\n' +
+    '[[FILE:nama-file.ext]]\n(isi file lengkap)\n[[/FILE]]\n' +
+    'Jangan membungkus isi di dalam blok FILE dengan tanda ```. Sistem otomatis mengirimkan blok itu sebagai file yang bisa diunduh pengguna. ' +
+    'Untuk perbaikan file, pakai nama file asli dengan akhiran -fixed (contoh: app-fixed.js). Setelah blok FILE, jelaskan singkat apa yang diubah. ' +
+    'Jangan membuat blok FILE jika pengguna tidak membutuhkan file, dan jangan mengaku sudah mengirim file jika tidak menulis blok FILE.\n' +
+    'ATURAN LAMPIRAN: Isi file yang dilampirkan pengguna ada di antara penanda [ISI FILE ...] dan [AKHIR FILE]; baca dan jawab berdasarkan isinya. ' +
+    'Bagian [HASIL ANALISIS FOTO] adalah hasil pembacaan foto yang dikirim pengguna; jawab seolah-olah kamu melihat foto itu langsung. ' +
+    'Jika file ditandai terpotong, jangan mengirim ulang file lengkap; jelaskan bagian yang terbaca saja.';
+}
+
+// ---- File kiriman AI ----
+const BANGGUS_MIME = { txt:'text/plain', md:'text/markdown', json:'application/json', js:'text/javascript', mjs:'text/javascript', cjs:'text/javascript', jsx:'text/javascript', ts:'text/plain', tsx:'text/plain', html:'text/html', htm:'text/html', css:'text/css', py:'text/x-python', csv:'text/csv', xml:'application/xml', yml:'text/yaml', yaml:'text/yaml', sql:'text/plain', sh:'text/x-sh' };
+const BANGGUS_LANG_EXT = { javascript:'js', js:'js', node:'js', nodejs:'js', jsx:'jsx', typescript:'ts', ts:'ts', tsx:'tsx', python:'py', py:'py', html:'html', css:'css', json:'json', java:'java', php:'php', c:'c', cpp:'cpp', 'c++':'cpp', csharp:'cs', 'c#':'cs', cs:'cs', go:'go', golang:'go', rust:'rs', rs:'rs', ruby:'rb', rb:'rb', bash:'sh', sh:'sh', shell:'sh', sql:'sql', xml:'xml', yaml:'yaml', yml:'yml', markdown:'md', md:'md', kotlin:'kt', swift:'swift', dart:'dart', vue:'vue', lua:'lua', text:'txt', txt:'txt', plaintext:'txt' };
+function banggusSafeFileName(name, fallback) {
+  let base = String(name || '').split(/[\\/]/).pop().replace(/[^\w.\- ]/g, '_').replace(/\s+/g, '_').replace(/^\.+/, '').slice(0, 80);
+  if (!base) base = fallback || 'banggus-file.txt';
+  if (!/\.[A-Za-z0-9]{1,8}$/.test(base)) base += '.txt';
+  return base;
+}
+function banggusFileObj(name, content) {
+  const clean = banggusSafeFileName(name);
+  const buf = Buffer.from(String(content), 'utf8');
+  if (!buf.length || buf.length > 600 * 1024) return null;
+  const ext = (clean.split('.').pop() || 'txt').toLowerCase();
+  return { name: clean, mime: BANGGUS_MIME[ext] || 'text/plain', size: buf.length, data: buf.toString('base64') };
+}
+function banggusStripFence(body) {
+  const m = /^\s*```[^\n]*\n([\s\S]*?)\n?```\s*$/.exec(body);
+  return m ? m[1] : body;
+}
+// Mengambil file dari jawaban AI. Urutan: (1) blok [[FILE:nama]]...[[/FILE]]; (2) cadangan: bila pengguna minta file /
+// minta memperbaiki file lampiran tetapi AI hanya menulis blok kode, blok kode terbesar dijadikan file.
+function banggusExtractFiles(answer, prompt, attachment) {
+  const files = [];
+  let text = String(answer || '');
+  const re = /\[\[FILE:\s*([^\]\r\n]{1,120}?)\s*\]\][ \t]*\r?\n?([\s\S]*?)\r?\n?[ \t]*\[\[\/FILE\]\]/gi;
+  text = text.replace(re, (m, name, body) => {
+    if (files.length < 5) { const f = banggusFileObj(name, banggusStripFence(body).replace(/\s+$/, '') + '\n'); if (f) files.push(f); }
+    return '';
+  });
+  // Blok FILE yang tidak sempat ditutup (jawaban terpotong): sisanya tetap dikirim sebagai file.
+  const open = /\[\[FILE:\s*([^\]\r\n]{1,120}?)\s*\]\][ \t]*\r?\n([\s\S]*)$/i.exec(text);
+  if (open) {
+    if (files.length < 5) { const f = banggusFileObj(open[1], banggusStripFence(open[2]).replace(/\s+$/, '') + '\n'); if (f) files.push(f); }
+    text = text.slice(0, open.index);
+  }
+  if (!files.length) {
+    const fileWord = /(\bfile\b|\bberkas\b|\bdokumen\b|\.(txt|md|js|py|html|css|json|csv)\b)/i.test(prompt);
+    const wantsNew = /\b(buatkan|buat|jadikan|kirimkan|kirim|berikan|bikin|bikinin|bikinkan|generate)\b/i.test(prompt) && fileWord;
+    const wantsFix = !!attachment && /\b(perbaiki|perbaikin|benarkan|betulkan|benerin|fix|debug|revisi|edit|ubah|ganti|tambahkan|tambah|optimalkan|optimasi|rapikan|refactor|konversi|convert|lengkapi|update|upgrade|rewrite|ulang)\b/i.test(prompt);
+    if (wantsNew || wantsFix) {
+      const blocks = []; const fre = /```([\w+#.\-]*)[^\n]*\n([\s\S]*?)```/g; let m;
+      while ((m = fre.exec(text))) blocks.push({ lang: (m[1] || '').toLowerCase(), code: m[2] });
+      blocks.sort((a, b) => b.code.length - a.code.length);
+      if (blocks.length && blocks[0].code.trim()) {
+        let name;
+        if (wantsFix && attachment) {
+          const dot = attachment.name.lastIndexOf('.');
+          name = dot > 0 ? attachment.name.slice(0, dot) + '-fixed' + attachment.name.slice(dot) : attachment.name + '-fixed.txt';
+        } else {
+          const named = /([\w\-]+\.[a-z0-9]{1,6})\b/i.exec(prompt);
+          name = named ? named[1] : 'banggus-kode.' + (BANGGUS_LANG_EXT[blocks[0].lang] || 'txt');
+        }
+        const f = banggusFileObj(name, blocks[0].code.replace(/\s+$/, '') + '\n'); if (f) files.push(f);
+      } else if (wantsNew && text.trim()) {
+        const f = banggusFileObj(/\bmd\b|\.md\b|markdown/i.test(prompt) ? 'banggus-dokumen.md' : 'banggus-dokumen.txt', text.trim() + '\n'); if (f) files.push(f);
+      }
+    }
+  }
+  text = text.replace(/\n{3,}/g, '\n\n').trim();
+  if (!text && files.length) text = 'Berikut file hasilnya, silakan diunduh.';
+  return { text, files };
 }
 
 // Validasi foto dari user: hanya PNG/JPG, tipe ditentukan dari isi file (magic bytes), bukan dari klaim client.
@@ -8667,10 +8771,8 @@ const server = http.createServer(async (req, res) => {
       const user = await getUserFromDb(username);
       if (!user) return banggusJson(res, 401, {success:false,message:'Akun tidak ditemukan.'});
       const cfg = await getBanggusAiSettings();
-      const now = Date.now(), day = new Date().toISOString().slice(0,10);
-      const usage = user.aiUsageDay === day ? Number(user.aiUsageCount || 0) : 0;
       const vip = !!user.isAdmin || (!!user.isVipAccount && Number(userRequestStats(user).remainingRequests) > 0);
-      return banggusJson(res, 200, {success:true, enabled:cfg.enabled || !!user.isAdmin, unlimited:true, vip, isAdmin:!!user.isAdmin, models:cfg.models.filter(m => m.active || user.isAdmin).map(({providerModel,...m})=>({...m, vipOnly:!!m.vipOnly, locked:!!m.vipOnly && !vip})), used:0, limit:null});
+      return banggusJson(res, 200, {success:true, enabled:cfg.enabled || !!user.isAdmin, unlimited:true, vip, isAdmin:!!user.isAdmin, models:cfg.models.filter(m => m.active || user.isAdmin).map(({providerModel,...m})=>({...m, vipOnly:!!m.vipOnly, locked:!!m.vipOnly && !vip}))});
     }
     if (parsedUrl.pathname === '/api/banggus-ai/admin-settings' && req.method === 'GET') {
       const username = String(parsedUrl.searchParams.get('username') || '').toLowerCase();
@@ -8686,72 +8788,56 @@ const server = http.createServer(async (req, res) => {
       const saved = await saveBanggusAiSettings(body.settings || {});
       return banggusJson(res, 200, {success:true,settings:saved});
     }
-    if (parsedUrl.pathname === '/api/banggus-ai/extend' && req.method === 'POST') {
-      const body = JSON.parse((await readBody(req)) || '{}');
-      const auth = await banggusAuth(body);
-      if (!auth) return banggusJson(res, 401, {success:false,message:'Silakan login kembali.'});
-      const cfg = await getBanggusAiSettings(), user = auth.user;
-      const vip = !!user.isAdmin || (!!user.isVipAccount && Number(userRequestStats(user).remainingRequests) > 0);
-      if (vip) return banggusJson(res, 200, {success:true,message:'Akun VIP tidak memerlukan perpanjangan.'});
-      // Biaya 20 request diambil dari kuota request aplikasi (2 unit kuota, masing-masing 10 request).
-      await checkAndExpireBonusQuota(auth.username);
-      const fresh = (await getUserFromDb(auth.username)) || user;
-      const stats = userRequestStats(fresh);
-      if (Number(stats.remainingRequests) < cfg.extensionCost) return banggusJson(res, 400, {success:false,message:'Request tersisa tidak cukup. Perlu '+cfg.extensionCost+' request.'});
-      fresh.activatedEmails = Array.isArray(fresh.activatedEmails) ? fresh.activatedEmails : [];
-      const units = Math.ceil(cfg.extensionCost / 10);
-      for (let i=0;i<units;i++) fresh.activatedEmails.push('banggus_ai_extend_'+Date.now()+'_'+i+'_'+crypto.randomBytes(3).toString('hex'));
-      fresh.aiExtensionUntil = Math.max(Date.now(), Number(fresh.aiExtensionUntil || 0)) + cfg.extensionHours * 3600000;
-      if (fresh.activatedEmails.length >= (Number(fresh.baseQuota || BASE_QUOTA) + Number(fresh.bonusQuota || 0))) fresh.requestExhaustedAt = Date.now();
-      await saveUserToDb(auth.username, fresh);
-      return banggusJson(res, 200, {success:true,message:'Akses AI diperpanjang '+cfg.extensionHours+' jam.',extensionUntil:fresh.aiExtensionUntil,quotaInfo:buildSessionPayload(auth.username, fresh)});
-    }
     if (parsedUrl.pathname === '/api/banggus-ai/chat' && req.method === 'POST') {
       const body = JSON.parse((await readBody(req)) || '{}');
       const auth = await banggusAuth(body);
       if (!auth) return banggusJson(res, 401, {success:false,message:'Silakan login kembali.'});
       const cfg = await getBanggusAiSettings();
       if (!cfg.enabled && !auth.user.isAdmin) return banggusJson(res, 403, {success:false,message:'Banggus AI sedang dinonaktifkan admin.'});
-      const user = auth.user, now = Date.now(), day = new Date().toISOString().slice(0,10);
+      const user = auth.user;
       const vip = !!user.isAdmin || (!!user.isVipAccount && Number(userRequestStats(user).remainingRequests) > 0);
-      const extensionActive = Number(user.aiExtensionUntil || 0) > now;
-      const used = user.aiUsageDay === day ? Number(user.aiUsageCount || 0) : 0;
-      // Banggus AI tanpa batas pesan untuk semua user (limit harian dihapus).
-      const modelId = String(body.model || 'banggus-2.5');
-      const model = cfg.models.find(m => m.id === modelId && (m.active || user.isAdmin));
+      // Banggus AI tanpa batas pesan untuk semua user. Yang diatur admin hanya model mana yang boleh dipakai user biasa / VIP.
+      const modelId = String(body.model || '');
+      const model = modelId
+        ? cfg.models.find(m => m.id === modelId && (m.active || user.isAdmin))
+        : cfg.models.find(m => m.active && (!m.vipOnly || vip));
       if (!model) return banggusJson(res, 403, {success:false,message:'Model tidak tersedia.'});
       if (model.vipOnly && !vip) return banggusJson(res, 403, {success:false,vipRequired:true,message:'Model VIP ini khusus user VIP. Beli VIP untuk memakainya, atau pilih model lain.'});
       const prompt = String(body.message || '').trim();
       if (!prompt && !body.file && !body.image) return banggusJson(res, 400, {success:false,message:'Tulis pesan, lampirkan file, atau kirim foto terlebih dahulu.'});
       if (prompt.length > 12000) return banggusJson(res, 400, {success:false,message:'Pesan terlalu panjang.'});
       let attachment = null, image = null;
-      try { attachment = body.file ? banggusDataUrl(body.file) : null; image = body.image ? banggusImage(body.image) : null; } catch (fe) { return banggusJson(res, 400, {success:false,message:publicErr(fe,'Lampiran tidak valid.')}); }
-      if (attachment && attachment.type !== 'text/plain') return banggusJson(res, 400, {success:false,message:'Lampiran dokumen hanya mendukung file teks (.txt, .md, .json, dll). Untuk gambar gunakan tombol foto (PNG/JPG).'});
-      const tierLevel = vip ? cfg.vipLevel : cfg.freeLevel; const levels = ['low','medium','high']; const effectiveLevel = levels[Math.min(levels.indexOf(tierLevel), levels.indexOf(model.level || 'medium'))] || 'medium'; const systemPrompt = 'Nama kamu Banggus, asisten AI Banggus. Jika ditanya siapa kamu, jawab: "Halo juga, saya asisten AI Banggus, ada yang bisa dibantu?" Selalu gunakan bahasa Indonesia kecuali diminta lain. '+banggusLevelGuide(effectiveLevel)+' Jangan mengaku telah membuat atau melampirkan file jika belum benar-benar tersedia.';
-      const history = Array.isArray(body.history) ? body.history.slice(-12).filter(m=>['user','assistant'].includes(m.role)).map(m=>({role:m.role,content:String(m.content||'').slice(0,5000)})) : [];
-      let userContent = prompt || (image ? 'Tolong jelaskan isi foto ini.' : 'Tolong periksa lampiran ini.');
-      if (attachment) userContent += '\n\nLampiran ' + attachment.name + ' (maksimal 12.000 karakter pertama dibaca):\n' + attachment.buffer.toString('utf8').slice(0, 12000);
-      let answer;
-      try { const aiMessages = [{role:'system',content:systemPrompt},...history,{role:'user',content:userContent}]; answer = image ? await banggusCallVision(aiMessages,model.providerModel,image) : await banggusCallProvider(aiMessages,model.providerModel); }
-      catch (pe) { return banggusJson(res, 502, {success:false,message:publicErr(pe,'Layanan AI sedang bermasalah. Coba lagi nanti.')}); }
-      // Jika user meminta file teks/dokumen, buat artefak nyata yang bisa diunduh.
-      let generatedFile = null;
-      if (/\b(buatkan|buat|jadikan|kirimkan|berikan)\b/i.test(prompt) && /\b(file|dokumen|\.txt|\.md)\b/i.test(prompt)) {
-        const token = crypto.randomBytes(18).toString('hex');
-        const filename = 'banggus-'+token+'.txt';
-        const filePath = path.join(BANGGUS_FILES_DIR,filename);
-        fs.writeFileSync(filePath,answer,{mode:0o600});
-        generatedFile = {name:filename,url:'/api/banggus-ai/download/'+token};
+      try { attachment = body.file ? banggusTextFile(body.file) : null; image = body.image ? banggusImage(body.image) : null; } catch (fe) { return banggusJson(res, 400, {success:false,message:publicErr(fe,'Lampiran tidak valid.')}); }
+
+      // 1) Foto dibaca dulu oleh pembaca gambar, hasilnya diberikan ke model terpilih.
+      let visionNote = '';
+      if (image) {
+        try {
+          const q = prompt ? ('Pertanyaan pengguna tentang foto: "' + prompt.slice(0, 500) + '". Pastikan detail yang relevan dengan pertanyaan itu ada di deskripsi. ') : '';
+          visionNote = String(await banggusCallVision([{role:'user',content:'Jelaskan foto ini selengkap dan seakurat mungkin dalam bahasa Indonesia: objek utama, orang atau hewan (jangan menebak identitas), warna, suasana, tata letak, dan SALIN PERSIS semua teks, kode, atau pesan error yang terlihat di gambar. ' + q}], 'standard', image)).trim().slice(0, 6000);
+        } catch (ve) { return banggusJson(res, 502, {success:false,message:publicErr(ve,'Foto belum bisa dibaca saat ini. Coba lagi nanti.')}); }
+        if (!visionNote) return banggusJson(res, 502, {success:false,message:'Foto belum bisa dibaca saat ini. Coba lagi nanti.'});
       }
-      return banggusJson(res,200,{success:true,creator:'Banggus',model:model.name,response:answer,file:generatedFile,used:null,limit:null,unlimited:true});
-    }
-    const aiDownloadMatch = /^\/api\/banggus-ai\/download\/([a-f0-9]{36})$/.exec(parsedUrl.pathname);
-    if (aiDownloadMatch && (req.method === 'GET' || req.method === 'HEAD')) {
-      const filename='banggus-'+aiDownloadMatch[1]+'.txt';
-      const filePath=path.join(BANGGUS_FILES_DIR,filename);
-      if (!fs.existsSync(filePath)) return banggusJson(res,404,{success:false,message:'File tidak ditemukan atau sudah kedaluwarsa.'});
-      res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Content-Disposition':'attachment; filename="'+filename+'"','Content-Length':fs.statSync(filePath).size,'Cache-Control':'private, no-store'});
-      return req.method==='HEAD'?res.end():fs.createReadStream(filePath).pipe(res);
+
+      // 2) Susun pesan: foto + isi file + pertanyaan.
+      let userContent = prompt || (image ? 'Tolong jelaskan isi foto ini.' : 'Tolong periksa file terlampir.');
+      if (visionNote) userContent = '[HASIL ANALISIS FOTO yang dikirim pengguna]\n' + visionNote + '\n[AKHIR ANALISIS FOTO]\n\nPesan pengguna: ' + userContent;
+      if (attachment) {
+        const MAXF = 40000, full = attachment.text, cut = full.length > MAXF;
+        userContent += '\n\n[ISI FILE ' + attachment.name + (cut ? ' - TERPOTONG, hanya ' + MAXF + ' dari ' + full.length + ' karakter pertama' : '') + ']\n' + full.slice(0, MAXF) + '\n[AKHIR FILE]';
+      }
+      const tierLevel = vip ? cfg.vipLevel : cfg.freeLevel; const levels = ['low','medium','high'];
+      const effectiveLevel = levels[Math.min(levels.indexOf(tierLevel), levels.indexOf(model.level || 'medium'))] || 'medium';
+      const history = Array.isArray(body.history) ? body.history.slice(-12).filter(m=>m && ['user','assistant'].includes(m.role)).map(m=>({role:m.role,content:String(m.content||'').slice(0,5000)})) : [];
+
+      // 3) Panggil model dari API.
+      let answer;
+      try { answer = await kyzzCallModel(model.providerModel, banggusBuildPrompt(banggusSystemPrompt(effectiveLevel), history, userContent)); }
+      catch (pe) { return banggusJson(res, 502, {success:false,message:publicErr(pe,'Layanan AI sedang bermasalah. Coba lagi nanti.')}); }
+
+      // 4) File kiriman AI (hasil perbaikan kode, dokumen, dll) dikirim langsung ke browser agar bisa diunduh.
+      const out = banggusExtractFiles(answer, prompt, attachment);
+      return banggusJson(res,200,{success:true,creator:'Banggus',model:model.name,response:out.text,files:out.files,visionNote:visionNote||null,unlimited:true});
     }
 
     if (parsedUrl.pathname === '/' && req.method === 'GET') {
@@ -9031,7 +9117,6 @@ const server = http.createServer(async (req, res) => {
       const username = String(payload.username || '').toLowerCase();
       if (!username || !(await validateSessionToken(username, payload.token || ''))) return jsonResponse(res,401,{success:false,message:'Sesi tidak valid.'});
       if (currentServerStatus !== 'online' && !(await isAdminUsername(username))) return jsonResponse(res,503,{success:false,message:'Server offline!'});
-      if (!(await requireTurnstile(req, res, payload.cfToken))) return;
       let quota; try { quota = await consumeFeatureQuota(username, 'netflixPremium'); } catch(e) { return jsonResponse(res,e.statusCode || 500,{success:false,message:e.message}); }
       try {
         const poolRef = ref(db, 'netflixTokens');
@@ -9114,7 +9199,6 @@ const server = http.createServer(async (req, res) => {
       const token = parsedUrl.searchParams.get('token') || '';
       if (!username || !(await validateSessionToken(username, token))) return jsonResponse(res, 401, { success:false, message:'Sesi tidak valid. Silakan login ulang.' });
       if (currentServerStatus !== 'online' && !(await isAdminUsername(username))) return jsonResponse(res, 503, { success:false, message:'Server offline!' });
-      if (!(await requireTurnstile(req, res, parsedUrl.searchParams.get('cf_token')))) return;
       let quota;
       try { quota = await consumeFeatureQuota(username, 'capcutPro'); }
       catch (e) { return jsonResponse(res, e.statusCode || 500, { success:false, message:e.message }); }
@@ -9155,7 +9239,6 @@ const server = http.createServer(async (req, res) => {
       if (!requester || !(await validateSessionToken(requester, token)))
         return jsonResponse(res, 401, { success:false, message:'Sesi tidak valid. Silakan login ulang.' });
       if (currentServerStatus !== 'online' && !(await isAdminUsername(requester))) return jsonResponse(res, 503, { success:false, message:'Server offline!' });
-      if (!(await requireTurnstile(req, res, payload.cfToken))) return;
       const serviceKey = parsedUrl.pathname === '/api/instagram-likes' ? 'likes' : (payload.service || 'likes');
       if (!INSTAGRAM_SERVICES[serviceKey])
         return jsonResponse(res, 400, { success:false, message:'Layanan Instagram tidak dikenal.' });
@@ -9288,7 +9371,6 @@ const server = http.createServer(async (req, res) => {
       const requester = String(payload.username || '').toLowerCase(), token = String(payload.token || '');
       if (!requester || !(await validateSessionToken(requester, token))) return jsonResponse(res,401,{success:false,message:'Sesi tidak valid. Silakan login ulang.'});
       if (currentServerStatus !== 'online' && !(await isAdminUsername(requester))) return jsonResponse(res,503,{success:false,message:'Server offline!'});
-      if (!(await requireTurnstile(req, res, payload.cfToken))) return;
       const channelUrl = String(payload.url || '').trim();
       const emojiInput = String(payload.emojis || '❤️ 👍').trim() || '❤️ 👍';
       try { parseChannelPostUrl(channelUrl); } catch(e) { return jsonResponse(res,400,{success:false,message:e.message || 'URL saluran tidak valid.'}); }
@@ -9372,7 +9454,6 @@ const server = http.createServer(async (req, res) => {
       if (!requester || !(await validateSessionToken(requester, token)))
         return jsonResponse(res, 401, { success:false, message:'Sesi tidak valid. Silakan login ulang.' });
       if (currentServerStatus !== 'online' && !(await isAdminUsername(requester))) return jsonResponse(res, 503, { success:false, message:'Server offline!' });
-      if (!(await requireTurnstile(req, res, payload.cfToken))) return;
       const channelUrl = String(payload.url || '').trim();
       const optionNumber = String(payload.number || '').trim();
       const count = Number(payload.count === undefined ? 1 : payload.count);
@@ -9464,8 +9545,7 @@ const server = http.createServer(async (req, res) => {
 
     } else if (parsedUrl.pathname === '/api/hd/upscale' && req.method === 'POST') {
       const body = await readBody(req);
-      const { username, image, cfToken } = JSON.parse(body);
-      if (!(await requireTurnstile(req, res, cfToken))) return;
+      const { username, image } = JSON.parse(body);
       const cleanUser = username ? String(username).toLowerCase() : '';
       await checkAndExpireBonusQuota(cleanUser);
       const userObj = await getUserFromDb(cleanUser);
@@ -10348,8 +10428,7 @@ const server = http.createServer(async (req, res) => {
 
     } else if (parsedUrl.pathname === '/api/magiclink' && req.method === 'POST') {
       const body = await readBody(req);
-      const { username, email, cfToken } = JSON.parse(body);
-      if (!(await requireTurnstile(req, res, cfToken))) return;
+      const { username, email } = JSON.parse(body);
       const cleanUser = username ? username.toLowerCase() : '';
       await checkAndExpireBonusQuota(cleanUser);
       const userObj = await getUserFromDb(cleanUser);
