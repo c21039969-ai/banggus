@@ -13,9 +13,13 @@ const { initializeApp } = require('firebase/app');
 const { getDatabase, ref, get, set, child, remove, update, increment, runTransaction, query, orderByKey, limitToLast } = require('firebase/database');
 
 // ====== KONFIGURASI ======
+// Key upstream lama: dipakai fitur internal (Alight Motion, HD Foto, Banggus AI) dan tidak diekspos ke REST API.
+const KYZZ_MASTER_KEY = process.env.KYZZ_MASTER_KEY || 'sk_xof_c55534e72b71ed35f19e214cdd8d4717';
+// Key khusus endpoint REST API Tools (imgbb, search, stalk, downloader) yang tampil di panel tes REST API.
+const KYZZ_REST_KEY = process.env.KYZZ_TOOLS_KEY || 'sk_xof_daec2e76f86cb4676f85a3489019723c';
 const config = {
   base: 'https://app.kyzznekoo.my.id',
-  kyzznekooApiKey: 'sk_xof_a0b3eb00b5fe84548b33e1a0af8620e9'
+  kyzznekooApiKey: KYZZ_MASTER_KEY
 };
 
 const firebaseConfig = {
@@ -183,6 +187,40 @@ async function checkFeatureAccessForUser(username, featureId) {
   if (feature.vipOnly && !isVipActive && !userObj.isAdmin) throw Object.assign(new Error('Fitur ini khusus user VIP.'), { statusCode: 403 });
   return { userObj, feature, isVipActive, usedQuota, totalQuota };
 }
+
+// ====== KONTROL AKSES PER ENDPOINT API (admin): Semua User atau VIP Saja ======
+function listControllableApiPaths() {
+  return ['/api/alightmotion/v5/magiclink', '/api/alightmotion/v5/verifikasi'].concat(KYZZ_TOOLS_ENDPOINTS.map(e => e.path));
+}
+function apiAccessKey(apiPath) { return String(apiPath).replace(/\//g, '|'); }
+async function getApiAccessFromDb() {
+  const snap = await get(child(ref(db), 'settings/apiAccess'));
+  const saved = snap.exists() ? snap.val() : {};
+  return listControllableApiPaths().map(p => ({ path: p, vipOnly: !!(saved[apiAccessKey(p)] && saved[apiAccessKey(p)].vipOnly) }));
+}
+// Limit request VIP habis -> akun otomatis kembali jadi user biasa (VIP baru aktif lagi bila beli / diberi VIP).
+async function demoteExhaustedVip(username) {
+  const clean = String(username || '').toLowerCase();
+  if (!clean) return;
+  const u = await getUserFromDb(clean);
+  if (!u || u.isAdmin || !u.isVipAccount || userRequestStats(u).remainingRequests > 0) return;
+  // update hanya field ini agar tidak menimpa perubahan lain yang berjalan bersamaan
+  await update(ref(db, 'users/' + clean), { isVipAccount: false });
+  console.log('[VIP] Limit request habis, ' + clean + ' kembali jadi user biasa');
+}
+// Dipanggil SEBELUM limit request dipotong. Admin selalu lolos.
+async function checkApiAccess(apiPath, username) {
+  await demoteExhaustedVip(username);
+  const snap = await get(child(ref(db), 'settings/apiAccess/' + apiAccessKey(apiPath)));
+  if (!snap.exists() || !snap.val().vipOnly) return;
+  const clean = String(username).toLowerCase();
+  await checkAndExpireBonusQuota(clean);
+  const u = await getUserFromDb(clean);
+  if (u && (u.isAdmin || (u.isVipAccount && userRequestStats(u).remainingRequests > 0))) return;
+  throw Object.assign(safeErr('API ini khusus user VIP'), { statusCode: 403 });
+}
+// Jalur /api/bangguss-rest/ memakai nama action; disamakan dengan endpoint v5 agar tidak bisa dilewati.
+const API_ACTION_PATHS = { 'send-link': '/api/alightmotion/v5/magiclink', 'verify-link': '/api/alightmotion/v5/verifikasi' };
 
 async function saveFeatureAccessToDb(settings) {
   await set(ref(db, 'settings/featureAccess'), settings);
@@ -514,7 +552,7 @@ async function sendChannelVotes(channelUrl, optionNumber, count) {
   return result;
 }
 
-// ====== WHATSAPP REACTION ENGINE (digabung dari gemini-code) ======
+// ====== WHATSAPP REACTION ENGINE ======
 let WhatsAppProxyAgent, whatsappUndiciFetch;
 try { ({ ProxyAgent: WhatsAppProxyAgent, fetch: whatsappUndiciFetch } = require('undici')); } catch (e) { console.error('[WHATSAPP REACT] Paket undici belum tersedia. Jalankan: npm install undici'); }
 const BASE_URL = 'https://react.saurusofficial.co';
@@ -1884,13 +1922,28 @@ const REQUEST_LOG_MAX_AGE = 0; // 0 = riwayat disimpan selamanya (tanpa batas). 
 const REQUEST_LOG_RULES = [
   { path: '/api/magiclink',               method: 'POST', type: 'am', orderType: 'am',        label: 'Alight Motion • Kirim magic link', detail: (b) => b.email },
   { path: '/api/verif',                   method: 'POST', type: 'am',        label: 'Alight Motion • Verifikasi',       detail: (b) => b.email },
+  // ====== TOOLS (API kyzznekoo: tools, imgbb, search, stalk, download) ======
+  { path: '/api/tools/sc_ml',             method: 'GET',  type: 'tools', orderType: 'tools', label: 'Tools • sc_ml' },
+  { path: '/api/tools/netflix-token',     method: 'GET',  type: 'tools', orderType: 'tools', label: 'Tools • Netflix Token' },
+  { path: '/api/imgbb/compress-image',    method: 'POST', type: 'tools', orderType: 'tools', label: 'Imgbb • Kompres Gambar' },
+  { path: '/api/imgbb/upscale-image',    method: 'POST', type: 'tools', orderType: 'tools', label: 'Imgbb • Upscale Gambar' },
+  { path: '/api/imgbb/remove-background', method: 'POST', type: 'tools', orderType: 'tools', label: 'Imgbb • Hapus Background' },
+  { path: '/api/search/spotify',         method: 'GET',  type: 'tools', orderType: 'tools', label: 'Search • Spotify' },
+  { path: '/api/stalk/ch',                method: 'GET',  type: 'tools', orderType: 'tools', label: 'Stalk • Channel WhatsApp' },
+  { path: '/api/stalk/twitter',           method: 'GET',  type: 'tools', orderType: 'tools', label: 'Stalk • Twitter / X' },
+  { path: '/api/stalk/gc',                method: 'GET',  type: 'tools', orderType: 'tools', label: 'Stalk • Grup WhatsApp' },
+  { path: '/api/download/ytmp4',          method: 'GET',  type: 'tools', orderType: 'tools', label: 'Downloader • YouTube MP4' },
+  { path: '/api/download/instagram',      method: 'GET',  type: 'tools', orderType: 'tools', label: 'Downloader • Instagram' },
+  { path: '/api/download/tiktok',         method: 'GET',  type: 'tools', orderType: 'tools', label: 'Downloader • TikTok' },
+  { path: '/api/download/spotify',        method: 'GET',  type: 'tools', orderType: 'tools', label: 'Downloader • Spotify' },
+  { path: '/api/download/terabox',        method: 'GET',  type: 'tools', orderType: 'tools', label: 'Downloader • Terabox' },
   { path: '/api/hd/upscale',              method: 'POST', type: 'hd', orderType: 'hd',        label: 'HD Foto' },
   { path: '/api/capcut-pro',              method: 'GET',  type: 'capcut', orderType: 'capcut',    label: 'CapCut Pro' },
   { path: '/api/instagram-likes',         method: 'POST', type: 'ig', orderType: 'instagram-likes', label: 'Instagram Likes', detail: (b) => [b.postUrl || b.target, b.quantity ? ('x' + b.quantity) : ''].filter(Boolean).join(' ') },
   { path: '/api/instagram',               method: 'POST', type: 'ig', orderType: '',               label: 'Instagram',      detail: (b) => { const s = getInstagramService(b.service); return s.label + ' • ' + [b.target || b.postUrl, b.quantity ? ('x' + b.quantity) : ''].filter(Boolean).join(' '); } },
   { path: '/api/channel-vote',            method: 'POST', type: 'vote', orderType: 'channel-vote',      label: 'Vote Saluran',     detail: (b) => [b.url, b.count ? ('x' + b.count) : ''].filter(Boolean).join(' ') },
   { path: '/api/whatsapp-react',          method: 'POST', type: 'whatsapp-react', orderType: 'whatsapp-react', label: 'React WhatsApp', detail: (b) => [b.url, b.emojis].filter(Boolean).join(' • ') },
-  { path: '/api/netflix/generate',        method: 'POST', type: 'netflix',   label: 'Netflix Premium • Generate' },
+  { path: '/api/netflix/generate',        method: 'POST', type: 'netflix',   label: 'Netflix Premium • Generate', detail: (b) => 'Model ' + String(b.model || 'v1').toUpperCase() },
   { path: '/api/banggus-ai/chat',         method: 'POST', type: 'ai',        label: 'Banggus AI', detail: (b) => 'model ' + String(b.model || '-').slice(0, 40) + ' • ' + String(b.message || '').length + ' karakter' + (b.image ? ' • foto' : '') + (b.file ? ' • file' : '') },
   { path: '/api/redeem',                  method: 'POST', type: 'redeem',    label: 'Tukar kode redeem' },
   { path: '/api/qris/create',             method: 'POST', type: 'vip',       label: 'Beli VIP • Buat QRIS' },
@@ -1942,7 +1995,7 @@ function trackUserRequest(req, res, parsedUrl) {
         let body = {};
         try { if (req.__reqBody) body = JSON.parse(req.__reqBody) || {}; } catch (e) { body = {}; }
         if (!body || typeof body !== 'object') body = {};
-        const username = cleanLogText(body.username || parsedUrl.searchParams.get('username') || req.headers['x-username'] || '', 60).toLowerCase();
+        const username = cleanLogText(req.apiKeyOwner || body.username || parsedUrl.searchParams.get('username') || req.headers['x-username'] || '', 60).toLowerCase();
         if (!username) return; // request tanpa identitas user tidak dicatat
         let detail = '';
         try { detail = rule.detail ? cleanLogText(rule.detail(body), 160) : ''; } catch (e) { detail = ''; }
@@ -1966,7 +2019,7 @@ async function getOnlineUsersFromDb() {
 async function saveOnlineUserToDb(username, data) { await set(ref(db, `onlineUsers/${username}`), data); }
 async function removeOnlineUserFromDb(username) { await set(ref(db, `onlineUsers/${username}`), null); }
 
-// ====== NOTIFICATION HELPERS (BARU) ======
+// ====== NOTIFICATION HELPERS ======
 async function getNotificationSubscribersFromDb() {
   const snapshot = await get(child(ref(db), `notificationSubscribers`));
   return snapshot.exists() ? snapshot.val() : {};
@@ -1974,7 +2027,7 @@ async function getNotificationSubscribersFromDb() {
 async function saveNotificationSubscriberToDb(username, data) { await set(ref(db, `notificationSubscribers/${username}`), data); }
 async function removeNotificationSubscriberFromDb(username) { await set(ref(db, `notificationSubscribers/${username}`), null); }
 
-// ====== WEB PUSH (VAPID) - NOTIFIKASI REAL-TIME (BARU) ======
+// ====== WEB PUSH (VAPID) - NOTIFIKASI REAL-TIME ======
 // Kunci VAPID sebaiknya disimpan di environment variable VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY (nilai di bawah hanya cadangan)
 const VAPID_PUBLIC_KEY = String(process.env.VAPID_PUBLIC_KEY || 'BPi2IjFozUh4FJQ6_X6ZHN5BzWePZiuCBE-VrccqOfq5QSqcvbDEdFTCTYBWc-YVB3ibZCkaUUXBLgTG-vpN4yU').trim();
 const VAPID_PRIVATE_KEY = String(process.env.VAPID_PRIVATE_KEY || 'Kt1J628d87Qy5oV_AecNiTiTHTZNbNP8lG2AwQl9AGs').trim();
@@ -2205,8 +2258,8 @@ setInterval(sweepExpiredBonusQuotas, 10 * 60 * 1000);
 
 // ====== HD FOTO (UPSCALE) - tanpa dependensi tambahan ======
 const UPSCALE_ENDPOINT = 'https://api.kyzznekoo.my.id/api/imgbb/upscale-image';
-// API key dapat dipindahkan ke environment variable UPSCALE_API_KEY untuk keamanan.
-const UPSCALE_API_KEY = String(process.env.UPSCALE_API_KEY || 'sk_xof_c55534e72b71ed35f19e214cdd8d4717');
+// HD Foto memakai KYZZ_MASTER_KEY (fitur internal, bukan endpoint REST API Tools).
+const UPSCALE_API_KEY = KYZZ_MASTER_KEY;
 const UPSCALE_RESOLUSI = 4; // dikirim ke API sebagai field "upscale" (string)
 const UPSCALE_UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36';
 
@@ -2682,6 +2735,97 @@ const am = {
   }
 };
 
+// ====== API KYZZNEKOO TOOLS (14 endpoint: tools, imgbb, search, stalk, download) ======
+// Endpoint lokal mengikuti path upstream persis (mis. GET /api/tools/sc_ml?q=).
+// Server memanggil https://api.kyzznekoo.my.id dengan X-apikey tools (rahasia, tidak pernah dikirim ke browser),
+// lalu meneruskan JSON respons upstream apa adanya ke user. Base URL & key bisa diubah lewat env.
+const KYZZ_TOOLS_BASE = process.env.KYZZ_TOOLS_BASE || 'https://api.kyzznekoo.my.id';
+// Endpoint REST API Tools memakai key REST (KYZZ_REST_KEY); fitur internal tetap memakai KYZZ_MASTER_KEY.
+const KYZZ_TOOLS_KEY = KYZZ_REST_KEY;
+const KYZZ_TOOLS_UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36';
+const KYZZ_TOOLS_ENDPOINTS = [
+  { id: 'sc_ml',         method: 'GET',  path: '/api/tools/sc_ml',              upstream: '/api/tools/sc_ml',            label: 'Tools • sc_ml',              params: [{ key: 'q',       label: 'Query (q)',              placeholder: 'Kata kunci' }] },
+  { id: 'netflix-token', method: 'GET',  path: '/api/tools/netflix-token',    upstream: '/api/tools/netflix-token',    label: 'Tools • Netflix Token',      params: [] },
+  { id: 'imgbb-compress', method: 'POST', path: '/api/imgbb/compress-image',   upstream: '/api/imgbb/compress-image',   label: 'Imgbb • Kompres Gambar',    upload: true, params: [{ key: 'file',    label: 'File (URL / data URL)',  placeholder: 'https://...' }] },
+  { id: 'imgbb-upscale', method: 'POST', path: '/api/imgbb/upscale-image',    upstream: '/api/imgbb/upscale-image',     label: 'Imgbb • Upscale Gambar',    upload: true, params: [{ key: 'file',    label: 'File (URL / data URL)', placeholder: 'https://...' }, { key: 'upscale', label: 'Faktor Upscale', placeholder: '4' }] },
+  { id: 'imgbb-removebg', method: 'POST', path: '/api/imgbb/remove-background', upstream: '/api/imgbb/remove-background', label: 'Imgbb • Hapus Background', upload: true, params: [{ key: 'file',    label: 'File (URL / data URL)',  placeholder: 'https://...' }] },
+  { id: 'search-spotify', method: 'GET',  path: '/api/search/spotify',        upstream: '/api/search/spotify',          label: 'Search • Spotify',          params: [{ key: 'q',       label: 'Query (q)',              placeholder: 'Judul lagu / artis' }] },
+  { id: 'stalk-ch',      method: 'GET',  path: '/api/stalk/ch',               upstream: '/api/stalk/ch',                label: 'Stalk • Channel WhatsApp',  params: [{ key: 'url',     label: 'URL Channel',            placeholder: 'https://whatsapp.com/channel/...' }] },
+  { id: 'stalk-twitter', method: 'GET',  path: '/api/stalk/twitter',          upstream: '/api/stalk/twitter',           label: 'Stalk • Twitter / X',        params: [{ key: 'username', label: 'Username',             placeholder: 'tanpa @' }] },
+  { id: 'stalk-gc',      method: 'GET',  path: '/api/stalk/gc',               upstream: '/api/stalk/gc',                label: 'Stalk • Grup WhatsApp',      params: [{ key: 'url',     label: 'URL Undangan Grup',      placeholder: 'https://chat.whatsapp.com/...' }] },
+  { id: 'dl-ytmp4',      method: 'GET',  path: '/api/download/ytmp4',         upstream: '/api/download/ytmp4',          label: 'Downloader • YouTube MP4',  params: [{ key: 'url',     label: 'URL YouTube',             placeholder: 'https://youtu.be/...' }] },
+  { id: 'dl-instagram',  method: 'GET',  path: '/api/download/instagram',     upstream: '/api/download/instagram',      label: 'Downloader • Instagram',    params: [{ key: 'url',     label: 'URL Post / Reel',        placeholder: 'https://instagram.com/...' }] },
+  { id: 'dl-tiktok',     method: 'GET',  path: '/api/download/tiktok',         upstream: '/api/download/tiktok',         label: 'Downloader • TikTok',        params: [{ key: 'url',     label: 'URL TikTok',              placeholder: 'https://www.tiktok.com/...' }] },
+  { id: 'dl-spotify',    method: 'GET',  path: '/api/download/spotify',       upstream: '/api/download/spotify',        label: 'Downloader • Spotify',      params: [{ key: 'url',     label: 'URL Spotify',             placeholder: 'https://open.spotify.com/track/...' }] },
+  { id: 'dl-terabox',    method: 'GET',  path: '/api/download/terabox',        upstream: '/api/download/terabox',       label: 'Downloader • Terabox',      params: [{ key: 'url',     label: 'URL Terabox',             placeholder: 'https://1024terabox.com/s/...' }] }
+];
+const KYZZ_TOOLS_BY_PATH = new Map(KYZZ_TOOLS_ENDPOINTS.map(e => [e.path, e]));
+function kyzzToolsRequest(method, upstreamPath, query, body) {
+  return new Promise((resolve, reject) => {
+    let u;
+    try { u = new URL(KYZZ_TOOLS_BASE + upstreamPath); } catch (e) { return reject(safeErr('Konfigurasi API tools tidak valid')); }
+    if (query) Object.keys(query).forEach(k => { if (query[k] !== '' && query[k] != null) u.searchParams.set(k, query[k]); });
+    const payload = body ? JSON.stringify(body) : null;
+    const req = https.request({
+      protocol: u.protocol, hostname: u.hostname, port: u.port || 443,
+      path: u.pathname + u.search, method,
+      headers: Object.assign(
+        { 'Accept': 'application/json', 'X-apikey': KYZZ_TOOLS_KEY, 'User-Agent': KYZZ_TOOLS_UA },
+        payload ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } : {}
+      ),
+      timeout: 90000
+    }, (res) => {
+      const chunks = [];
+      res.on('data', c => chunks.push(c));
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        let data;
+        try { data = JSON.parse(text); } catch (e) { data = { status: false, data: { message: text.substring(0, 300) } }; }
+        resolve({ httpStatus: res.statusCode, data });
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('Timeout')));
+    req.on('error', (e) => { console.error('[KYZZ TOOLS] Koneksi gagal:', e && e.message); reject(safeErr('Tidak dapat terhubung ke server tools, coba lagi nanti')); });
+    if (payload) req.write(payload);
+    req.end();
+  });
+}
+
+// Kirim gambar sebagai multipart/form-data (field "file") ke upstream tools.
+function kyzzToolsMultipartRequest(ep, buffer, contentType, filename, fields) {
+  const boundary = '----amboundary' + crypto.randomBytes(12).toString('hex');
+  const parts = [];
+  Object.keys(fields || {}).forEach(k => {
+    parts.push(Buffer.from('--' + boundary + '\r\nContent-Disposition: form-data; name="' + k + '"\r\n\r\n' + String(fields[k]) + '\r\n'));
+  });
+  parts.push(Buffer.from('--' + boundary + '\r\nContent-Disposition: form-data; name="file"; filename="' + filename + '"\r\nContent-Type: ' + contentType + '\r\n\r\n'));
+  parts.push(buffer);
+  parts.push(Buffer.from('\r\n--' + boundary + '--\r\n'));
+  const body = Buffer.concat(parts);
+  return httpRequestBuffer(KYZZ_TOOLS_BASE + ep.upstream, {
+    method: 'POST',
+    headers: {
+      'Accept': 'application/json',
+      'X-apikey': KYZZ_TOOLS_KEY,
+      'User-Agent': KYZZ_TOOLS_UA,
+      'Content-Type': 'multipart/form-data; boundary=' + boundary,
+      'Content-Length': body.length
+    },
+    body,
+    timeout: 180000
+  }, 3).then(resp => {
+    let data;
+    const imgType = sniffImageType(resp.body);
+    if (imgType && resp.status >= 200 && resp.status < 300) {
+      // Upstream membalas gambar langsung (bukan JSON)
+      data = { status: true, data: { url: 'data:' + imgType + ';base64,' + resp.body.toString('base64') } };
+    } else {
+      try { data = JSON.parse(resp.body.toString('utf8')); } catch (e) { data = { status: false, data: { message: resp.body.toString('utf8').substring(0, 300) } }; }
+    }
+    return { httpStatus: resp.status, data };
+  });
+}
+
 // 1 poin limit di database = 10 request. Semua angka limit dibaca langsung dari data akun user di database.
 function userRequestStats(userObj) {
   const u = userObj || {};
@@ -2698,13 +2842,12 @@ function userRequestStats(userObj) {
   };
 }
 
-// ==========================================
-// ENDPOINT TIAP FITUR (halaman + daftar API per fitur)
-// ==========================================
+// ====== ENDPOINT TIAP FITUR (halaman + daftar API per fitur) ======
 // Setiap fitur punya alamat halaman sendiri (contoh: /hd-foto, /chat-global) yang langsung membuka fitur tersebut.
 // Daftar lengkap fitur beserta endpoint API-nya bisa dilihat di GET /api/features dan GET /api/features/:id
 const FEATURE_ROUTES = [
-  { id: 'restApi', name: 'Bangguss REST API', path: '/rest-api', aliases: ['/banggus-rest-api'], api: ['/api/alightmotion/v5/magiclink', '/api/alightmotion/v5/verifikasi'] },
+  { id: 'restApi', name: 'Bangguss REST API', path: '/rest-api', aliases: ['/banggus-rest-api'], api: ['/api/alightmotion/v5/magiclink', '/api/alightmotion/v5/verifikasi']
+    .concat(KYZZ_TOOLS_ENDPOINTS.map(e => e.path)) },
   { id: 'generator', name: 'Alight Motion Premium', path: '/alight-motion', aliases: ['/generator', '/alight', '/am'],
     api: ['/api/verif', '/api/magiclink', '/api/status', '/api/video', '/api/redeem', '/api/redeems/active', '/api/redeems/claimed'] },
   { id: 'hdfoto', name: 'HD Foto', path: '/hd-foto', aliases: ['/hdfoto', '/hd'],
@@ -2735,6 +2878,8 @@ const FEATURE_ROUTES = [
     api: [] },
   { id: 'admin', name: 'Panel Admin', path: '/admin', aliases: ['/panel-admin'], adminOnly: true,
     api: ['/api/admin/*'] },
+  { id: 'accessControl', name: 'Kontrol Akses', path: '/kontrol-akses', aliases: ['/akses'], adminOnly: true,
+    api: ['/api/admin/feature-access', '/api/admin/api-access', '/api/banggus-ai/admin-settings'] },
   { id: 'analytics', name: 'Analitik Server', path: '/analitik-server', aliases: ['/analitik', '/analytics'], adminOnly: true,
     api: ['/api/admin/analytics'] }
 ];
@@ -2757,9 +2902,7 @@ function featureToJson(f) {
   return { id: f.id, name: f.name, page: f.path, aliases: f.aliases || [], adminOnly: !!f.adminOnly, api: f.api, requiresApiKey: (f.api || []).some(function (a) { return API_KEY_PROTECTED_SET.has(a); }) };
 }
 
-// ==========================================
-// ANALITIK SERVER (khusus admin)
-// ==========================================
+// ====== ANALITIK SERVER (khusus admin) ======
 // Semua angka dibaca langsung dari database (orders, users, transactions), bukan hitungan memori.
 // 1 order sukses = 10 request (sama dengan sistem limit: 1 poin limit = 10 request).
 const ANALYTICS_HOUR = 60 * 60 * 1000;
@@ -2858,9 +3001,7 @@ function sendHtmlPage(req, res) {
   res.end(htmlTemplate);
 }
 
-// ==========================================
-// API KEY WAJIB UNTUK SEMUA FITUR
-// ==========================================
+// ====== API KEY WAJIB UNTUK SEMUA FITUR ======
 // Semua endpoint fitur di bawah ini hanya bisa dipakai bila request membawa API key akun yang sah
 // (header X-API-Key / X-apikey, atau parameter ?apikey=). API key dibuat OTOMATIS saat user daftar / login
 // dan dipasang OTOMATIS oleh frontend, jadi user tidak perlu memasukkannya. Key dilihat & dibuat ulang di menu Profil.
@@ -2874,13 +3015,12 @@ const API_KEY_PROTECTED_PATHS = [
   '/api/whatsapp-react', '/api/whatsapp-react/daily',
   '/api/whatsapp-channel-check', '/api/whatsapp-proxy-check',                  // React WhatsApp
   '/api/netflix/generate', '/api/netflix/stock', '/api/netflix/history',       // Netflix Premium
-  '/api/banggus-ai/chat', '/api/banggus-ai/settings'                           // Banggus AI
+  '/api/banggus-ai/chat', '/api/banggus-ai/settings',                          // Banggus AI
+  ...KYZZ_TOOLS_ENDPOINTS.map(e => e.path)                                     // Tools (kyzznekoo: tools/imgbb/search/stalk/download)
 ];
 const API_KEY_PROTECTED_SET = new Set(API_KEY_PROTECTED_PATHS);
 
-// ==========================================
-// HTML TEMPLATE
-// ==========================================
+// ====== HTML TEMPLATE ======
 // ====== UI PANEL BANGGUS AI (HTML + CSS + JS client) ======
 // Memakai String.raw agar backslash/regex di script client tidak berubah saat dimasukkan ke template halaman.
 const BANGGUS_AI_UI = String.raw`<section id="banggus-ai-panel" role="dialog" aria-modal="true" aria-label="AI Banggus">
@@ -3923,6 +4063,7 @@ const htmlTemplate = `<!DOCTYPE html>
     <button onclick="switchView('contact')" data-nav="contact" class="nav-link"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>Hubungi Kami</button>
     <button id="nav-banggus-ai-admin" onclick="BanggusAI.openAdmin()" class="nav-link hide"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 8v4l3 2"/><circle cx="12" cy="12" r="9"/><path d="M19 5l2-2"/></svg>Kontrol AI</button>
     <button id="nav-admin-btn" onclick="switchView('admin')" data-nav="admin" class="nav-link hide"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>Panel Admin</button>
+    <button id="nav-access-btn" onclick="switchView('accessControl')" data-nav="accessControl" class="nav-link hide"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Kontrol Akses</button>
     <button id="nav-analytics-btn" onclick="switchView('analytics')" data-nav="analytics" class="nav-link hide"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg> Analitik Server</button>
     <div style="margin-top:auto; padding-top:14px; border-top:1px solid var(--line-2);">
       <div style="display:flex; align-items:center; gap:10px; padding:9px; background:var(--bg-2); border-radius:10px; border:1px solid var(--line-2); margin-bottom:9px;">
@@ -4256,25 +4397,50 @@ const htmlTemplate = `<!DOCTYPE html>
         <button onclick="switchView('generator')" class="btn btn-ghost btn-xs">← Kembali</button>
       </div>
       <div class="section-head" style="margin:0;">Daftar Endpoint</div>
-      <div class="rest-endpoint" style="border:1px solid var(--line);border-radius:12px;overflow:hidden;">
-        <button type="button" onclick="toggleRestEndpoint('magiclink')" style="width:100%;display:flex;align-items:center;gap:12px;padding:14px;background:transparent;border:0;text-align:left;color:inherit;">
-          <span style="background:#08a8df;color:white;padding:7px 12px;border-radius:5px;font-size:11px;font-weight:800;">GET</span><span style="flex:1;min-width:0;"><b style="font-family:monospace;font-size:12px;overflow-wrap:anywhere;">/api/alightmotion/v5/magiclink</b><span style="display:block;color:var(--text-2);font-size:11px;margin-top:4px;">Alight Motion V5 Magiclink</span></span><span id="rest-chevron-magiclink">⌄</span>
+
+      <!-- ====== GRUP: ALIGHTMOTION (API AM) ====== -->
+      <div class="rest-group" style="border:1px solid var(--line);border-radius:12px;overflow:hidden;">
+        <button type="button" onclick="toggleRestGroup('am')" style="width:100%;display:flex;align-items:center;gap:12px;padding:14px;background:transparent;border:0;text-align:left;color:inherit;">
+          <span style="width:36px;height:36px;border-radius:10px;background:var(--accent-soft);color:var(--accent-text);display:flex;align-items:center;justify-content:center;flex-shrink:0;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span>
+          <span style="flex:1;min-width:0;text-align:left;"><b style="font-size:13px;">Alightmotion</b><span style="display:block;color:var(--text-2);font-size:10.5px;margin-top:2px;">Endpoint Alight Motion: magic link &amp; verifikasi</span></span>
+          <span class="badge badge-info" id="rest-am-count" style="font-size:9px;padding:1px 7px;">2 EPS</span>
+          <span id="rest-group-chevron-am" style="transition:transform .15s ease;">⌄</span>
         </button>
-        <div id="rest-panel-magiclink" class="hide" style="padding:12px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px;">
-          <label style="font-size:11px;font-weight:700;">Email <span style="color:var(--err)">*</span></label><input id="rest-test-email" type="email" class="inp" placeholder="Email Alight Motion.">
-          <div style="display:flex;gap:8px;align-items:stretch;"><button onclick="testBanggussRestApi('send-link')" class="btn" style="flex:1;background:#cbb8ff;color:#21133f;border:1px solid #9670d9;">▶ EXECUTE</button><button onclick="copyRestCurl('magiclink')" class="btn btn-ghost" title="Salin cURL">▢</button></div>
-          <pre id="rest-result-magiclink" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;background:var(--bg-1);padding:10px;border-radius:8px;font-size:10px;">Response akan tampil di sini.</pre>
+        <div id="rest-group-am" style="display:flex;flex-direction:column;gap:10px;padding:12px;border-top:1px solid var(--line);">
+          <div class="rest-endpoint" style="border:1px solid var(--line);border-radius:12px;overflow:hidden;">
+            <button type="button" onclick="toggleRestEndpoint('magiclink')" style="width:100%;display:flex;align-items:center;gap:12px;padding:13px 14px;background:transparent;border:0;text-align:left;color:inherit;">
+              <span style="background:#08a8df;color:white;padding:7px 12px;border-radius:5px;font-size:11px;font-weight:800;">GET</span><span style="flex:1;min-width:0;"><b style="font-family:monospace;font-size:12px;overflow-wrap:anywhere;">/api/alightmotion/v5/magiclink</b><span style="display:block;color:var(--text-2);font-size:11px;margin-top:4px;">Alight Motion V5 Magiclink</span></span><span id="rest-chevron-magiclink">⌄</span>
+            </button>
+            <div id="rest-panel-magiclink" class="hide" style="padding:12px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px;">
+              <label style="font-size:11px;font-weight:700;">Email <span style="color:var(--err)">*</span></label><input id="rest-test-email" type="email" class="inp" placeholder="Email Alight Motion.">
+              <div style="display:flex;gap:8px;align-items:stretch;"><button onclick="testBanggussRestApi('send-link')" class="btn" style="flex:1;background:#cbb8ff;color:#21133f;border:1px solid #9670d9;">▶ EXECUTE</button><button onclick="copyRestCurl('magiclink')" class="btn btn-ghost" title="Salin cURL">▢</button></div>
+              <pre id="rest-result-magiclink" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;background:var(--bg-1);padding:10px;border-radius:8px;font-size:10px;">Response akan tampil di sini.</pre>
+            </div>
+          </div>
+          <div class="rest-endpoint" style="border:1px solid var(--line);border-radius:12px;overflow:hidden;">
+            <button type="button" onclick="toggleRestEndpoint('verifikasi')" style="width:100%;display:flex;align-items:center;gap:12px;padding:13px 14px;background:transparent;border:0;text-align:left;color:inherit;">
+              <span style="background:#08a8df;color:white;padding:7px 12px;border-radius:5px;font-size:11px;font-weight:800;">GET</span><span style="flex:1;min-width:0;"><b style="font-family:monospace;font-size:12px;overflow-wrap:anywhere;">/api/alightmotion/v5/verifikasi</b><span style="display:block;color:var(--text-2);font-size:11px;margin-top:4px;">Alight Motion V5 Verifikasi Magiclink</span></span><span id="rest-chevron-verifikasi">⌄</span>
+            </button>
+            <div id="rest-panel-verifikasi" class="hide" style="padding:12px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px;">
+              <label style="font-size:11px;font-weight:700;">Email <span style="color:var(--err)">*</span></label><input id="rest-verify-email" type="email" class="inp" placeholder="Email Alight Motion.">
+              <label style="font-size:11px;font-weight:700;">Magic Link <span style="color:var(--err)">*</span></label><input id="rest-verify-link" class="inp" placeholder="Tempel magic link di sini.">
+              <div style="display:flex;gap:8px;align-items:stretch;"><button onclick="testBanggussRestApi('verify-link')" class="btn" style="flex:1;background:#cbb8ff;color:#21133f;border:1px solid #9670d9;">▶ EXECUTE</button><button onclick="copyRestCurl('verifikasi')" class="btn btn-ghost" title="Salin cURL">▢</button></div>
+              <pre id="rest-result-verifikasi" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;background:var(--bg-1);padding:10px;border-radius:8px;font-size:10px;">Response akan tampil di sini.</pre>
+            </div>
+          </div>
         </div>
       </div>
-      <div class="rest-endpoint" style="border:1px solid var(--line);border-radius:12px;overflow:hidden;">
-        <button type="button" onclick="toggleRestEndpoint('verifikasi')" style="width:100%;display:flex;align-items:center;gap:12px;padding:14px;background:transparent;border:0;text-align:left;color:inherit;">
-          <span style="background:#08a8df;color:white;padding:7px 12px;border-radius:5px;font-size:11px;font-weight:800;">GET</span><span style="flex:1;min-width:0;"><b style="font-family:monospace;font-size:12px;overflow-wrap:anywhere;">/api/alightmotion/v5/verifikasi</b><span style="display:block;color:var(--text-2);font-size:11px;margin-top:4px;">Alight Motion V5 Verifikasi Magiclink</span></span><span id="rest-chevron-verifikasi">⌄</span>
+
+      <!-- ====== GRUP: TOOLS (semua API lainnya) ====== -->
+      <div class="rest-group" style="border:1px solid var(--line);border-radius:12px;overflow:hidden;">
+        <button type="button" onclick="toggleRestGroup('tools')" style="width:100%;display:flex;align-items:center;gap:12px;padding:14px;background:transparent;border:0;text-align:left;color:inherit;">
+          <span style="width:36px;height:36px;border-radius:10px;background:var(--info-soft);color:var(--info);display:flex;align-items:center;justify-content:center;flex-shrink:0;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></span>
+          <span style="flex:1;min-width:0;text-align:left;"><b style="font-size:13px;">Tools</b><span style="display:block;color:var(--text-2);font-size:10.5px;margin-top:2px;">Tools, gambar, search, stalker &amp; downloader</span></span>
+          <span class="badge badge-ok" id="rest-tools-count" style="font-size:9px;padding:1px 7px;">14 EPS</span>
+          <span id="rest-group-chevron-tools" style="transition:transform .15s ease;">⌄</span>
         </button>
-        <div id="rest-panel-verifikasi" class="hide" style="padding:12px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px;">
-          <label style="font-size:11px;font-weight:700;">Email <span style="color:var(--err)">*</span></label><input id="rest-verify-email" type="email" class="inp" placeholder="Email Alight Motion.">
-          <label style="font-size:11px;font-weight:700;">Magic Link <span style="color:var(--err)">*</span></label><input id="rest-verify-link" class="inp" placeholder="Tempel magic link di sini.">
-          <div style="display:flex;gap:8px;align-items:stretch;"><button onclick="testBanggussRestApi('verify-link')" class="btn" style="flex:1;background:#cbb8ff;color:#21133f;border:1px solid #9670d9;">▶ EXECUTE</button><button onclick="copyRestCurl('verifikasi')" class="btn btn-ghost" title="Salin cURL">▢</button></div>
-          <pre id="rest-result-verifikasi" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;background:var(--bg-1);padding:10px;border-radius:8px;font-size:10px;">Response akan tampil di sini.</pre>
+        <div id="rest-group-tools" style="display:flex;flex-direction:column;gap:10px;padding:12px;border-top:1px solid var(--line);">
+          <div id="tools-endpoint-list" style="display:flex;flex-direction:column;gap:10px;"></div>
         </div>
       </div>
     </div>
@@ -4353,6 +4519,30 @@ const htmlTemplate = `<!DOCTYPE html>
           <input type="password" id="confirm-password-input" placeholder="Konfirmasi" class="inp">
           <button onclick="handleChangePassword()" class="btn">Ubah Password</button>
         </div>
+      </div>
+    </div>
+
+    <div id="section-accessControl" class="hide card" style="display:flex; flex-direction:column; gap:14px;">
+      <div style="display:flex; align-items:center; justify-content:space-between; padding-bottom:10px; border-bottom:1px solid var(--line);">
+        <div class="section-head" style="margin:0; color:var(--accent-text);">Kontrol Akses</div>
+        <button onclick="switchView('generator')" class="btn btn-ghost btn-xs">← Kembali</button>
+      </div>
+      <div style="padding:11px;background:linear-gradient(135deg,var(--accent-soft),var(--info-soft));border:1px solid rgba(59,125,230,0.3);border-radius:9px;">
+        <div class="section-head" style="color:var(--accent-text);margin-top:0;">Kontrol Akses Fitur</div>
+        <div id="admin-feature-access-list" style="display:flex;flex-direction:column;gap:7px;">Memuat...</div>
+      </div>
+      <div style="padding:11px;background:linear-gradient(135deg,rgba(168,85,247,.12),var(--bg-0));border:1px solid rgba(168,85,247,.35);border-radius:9px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+          <div class="section-head" style="color:#c084fc;margin:0;">Kontrol Model AI Banggus</div>
+          <button onclick="loadAdminAiModels(true)" class="btn btn-ghost btn-xs">↻ Refresh</button>
+        </div>
+        <div style="font-size:10.5px;color:var(--text-2);margin-bottom:9px;line-height:1.55;">Atur tiap model AI: <b>Semua User</b> (terbuka untuk akun biasa) atau <b>Khusus VIP</b> (hanya VIP &amp; admin). Model VIP ditandai 🔒 di panel user.</div>
+        <div id="admin-ai-models-list" style="display:flex;flex-direction:column;gap:7px;">Memuat...</div>
+      </div>
+      <div style="padding:11px;background:var(--bg-0);border:1px solid var(--line-2);border-radius:9px;">
+        <div class="section-head" style="color:var(--accent-text);margin-top:0;">Kontrol Akses API</div>
+        <div style="font-size:10.5px;color:var(--text-2);margin-bottom:9px;">Atur tiap endpoint: Semua User atau VIP Saja. Admin selalu bisa memakai semuanya.</div>
+        <div id="admin-api-access-list" style="display:flex;flex-direction:column;gap:7px;max-height:360px;overflow:auto;">Memuat...</div>
       </div>
     </div>
 
@@ -4465,17 +4655,23 @@ const htmlTemplate = `<!DOCTYPE html>
         <div style="display:flex;align-items:center;gap:10px;"><div style="font-size:30px;font-weight:900;color:#ff6670;letter-spacing:-4px;">N</div><div><div class="section-head" style="margin:0;">Netflix Premium</div><div id="netflix-access-text" style="font-size:10.5px;color:var(--text-2);margin-top:3px;">Memuat akses...</div></div></div>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border:1px solid rgba(229,9,20,.25);border-radius:10px;background:var(--bg-0);margin-top:12px;">
           <div>
-            <div style="font-size:11px;font-weight:800;color:var(--text-1);">Stok akun aktif tersedia</div>
+            <div style="font-size:11px;font-weight:800;color:var(--text-1);" id="netflix-stock-label">Stok Model V1</div>
           </div>
           <div class="mono" style="font-size:12px;color:var(--text-2);white-space:nowrap;"><span id="netflix-stock-count" style="font-weight:800;font-size:13px;">Memuat</span> stok</div>
         </div>
-        <div style="margin-top:12px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg-0);font-size:11px;color:var(--text-1);">Generate link token Netflix dari stok admin. Satu kali generate menggunakan <b>10 request</b> dari limit akun yang sama.</div>
-        <button id="btn-netflix-generate" onclick="handleNetflixGenerate()" class="btn" style="width:100%;margin-top:12px;background:linear-gradient(135deg,#e50914,#9f0712);color:#fff;">Generate Netflix Premium</button>
+        <div style="margin-top:12px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg-0);font-size:11px;color:var(--text-1);"><b>Model V1</b> mengambil link dari stok yang diisi admin. <b>Model V2</b> mengambil link otomatis dari layanan generator (tanpa stok admin). Keduanya memakai limit request yang sama: satu kali generate menggunakan <b>10 request</b> dari limit akun yang sama.</div>
+        <div style="margin-top:10px;"><label class="field-label">Model Netflix *</label>
+          <select id="netflix-model" class="inp" onchange="onNetflixModelChange()">
+            <option value="v1">Netflix Model V1</option>
+            <option value="v2">Netflix Model V2</option>
+          </select>
+        </div>
+        <button id="btn-netflix-generate" onclick="handleNetflixGenerate()" class="btn" style="width:100%;margin-top:12px;background:linear-gradient(135deg,#e50914,#9f0712);color:#fff;">Generate Netflix Model V1</button>
         <div id="netflix-loading" class="hide" style="font-size:11px;color:var(--text-2);text-align:center;padding:10px;">Mengambil token secara acak...</div>
         <div id="netflix-result" class="hide" style="margin-top:10px;"></div>
       </div>
       <div class="card" style="padding:14px;display:flex;flex-direction:column;gap:10px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;"><div class="section-head" style="margin:0;">Riwayat Netflix</div><button onclick="loadNetflixHistory()" class="btn btn-ghost btn-xs">↻ Refresh</button></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><div class="section-head" style="margin:0;">Riwayat Netflix <span id="netflix-history-model" style="font-size:10px;font-weight:800;color:#ff6670;">Model V1</span></div><button onclick="loadNetflixHistory()" class="btn btn-ghost btn-xs">↻ Refresh</button></div>
         <div id="netflix-history-list" style="display:flex;flex-direction:column;gap:9px;max-height:420px;overflow-y:auto;overscroll-behavior:contain;padding-right:4px;-webkit-overflow-scrolling:touch;"><div style="font-size:11px;color:var(--text-2);text-align:center;padding:12px;">Memuat riwayat...</div></div>
       </div>
     </div>
@@ -4488,17 +4684,17 @@ const htmlTemplate = `<!DOCTYPE html>
       <div style="padding:11px; background:linear-gradient(135deg,var(--warn-soft),var(--accent-soft)); border:1px solid rgba(251,191,36,0.3); border-radius:9px;">
         <div style="font-size:11.5px; font-weight:800; color:var(--warn);">Master Control Panel</div>
       </div>
-      <div style="padding:11px;background:linear-gradient(135deg,var(--accent-soft),var(--info-soft));border:1px solid rgba(59,125,230,0.3);border-radius:9px;">
-        <div class="section-head" style="color:var(--accent-text);margin-top:0;">Kontrol Akses Fitur</div>
-        <div id="admin-feature-access-list" style="display:flex;flex-direction:column;gap:7px;">Memuat...</div>
-      </div>
       <div style="padding:11px;background:linear-gradient(135deg,rgba(229,9,20,.12),var(--bg-0));border:1px solid rgba(229,9,20,.35);border-radius:9px;">
-        <div class="section-head" style="color:#ff6670;margin-top:0;">Stok Link Token Netflix</div>
-        <div style="font-size:10.5px;color:var(--text-2);margin-bottom:8px;">Masukkan satu link HTTPS per baris. Link otomatis masuk stok dan dibagikan secara acak satu kali.</div>
+        <div class="section-head" style="color:#ff6670;margin-top:0;">Stok Link Token Netflix Model V1</div>
+        <div style="font-size:10.5px;color:var(--text-2);margin-bottom:8px;">Masukkan satu link HTTPS per baris untuk Model V1. Link otomatis masuk stok dan dibagikan secara acak satu kali.</div>
         <textarea id="admin-netflix-links" class="inp mono" rows="5" placeholder="https://contoh.com/token/abc&#10;https://contoh.com/token/xyz" style="width:100%;resize:vertical;"></textarea>
-        <button onclick="adminAddNetflixTokens()" class="btn btn-sm" style="width:100%;margin-top:8px;background:#e50914;color:#fff;">+ Tambahkan Link ke Stok</button>
+        <button onclick="adminAddNetflixTokens()" class="btn btn-sm" style="width:100%;margin-top:8px;background:#e50914;color:#fff;">+ Tambahkan Link ke Stok Model V1</button>
         <div id="admin-netflix-stock-summary" style="font-size:10.5px;color:var(--text-2);margin-top:8px;">Memuat stok...</div>
         <div id="admin-netflix-stock-list" style="display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:220px;overflow:auto;"></div>
+      </div>
+      <div style="padding:11px;background:linear-gradient(135deg,rgba(59,125,230,.12),var(--bg-0));border:1px solid rgba(59,125,230,.35);border-radius:9px;">
+        <div class="section-head" style="color:var(--accent-text,#60a5fa);margin-top:0;">Model V2 • Auto Generator (tanpa stok)</div>
+        <div style="font-size:10.5px;color:var(--text-2);margin-top:6px;line-height:1.55;">Model V2 mengambil link token otomatis dari layanan generator setiap user menekan tombol Generate. <b>Admin tidak perlu memasukkan stok V2</b>; ketersediaan link bergantung pada layanan generator. Riwayat pemakaian Model V2 tetap tercatat terpisah.</div>
       </div>
       <div>
         <div class="section-head" style="color:var(--warn);">Status Server</div>
@@ -5067,7 +5263,7 @@ let lastAnnouncementsFetch = 0;
 let lastMyOrdersFetch = 0;
 let lastAdminOrdersFetch = 0;
 
-// ====== NOTIFICATION STATE (BARU) ======
+// ====== NOTIFICATION STATE ======
 let notificationsEnabled = false;
 let swRegistration = null;
 let lastNotifAnnouncementId = null;
@@ -5087,7 +5283,7 @@ function getCached(key) {
 }
 function setCache(key, data, duration) { memoryCache[key] = { data, time: Date.now(), duration }; }
 
-// ====== NOTIFICATION FUNCTIONS (BARU) ======
+// ====== NOTIFICATION FUNCTIONS ======
 function urlBase64ToUint8Array(base64String) {
   const padding = '='.repeat((4 - base64String.length % 4) % 4);
   const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
@@ -5381,7 +5577,7 @@ function switchView(viewName) {
   document.body.classList.toggle('chat-wide', viewName === 'chat');
   document.querySelectorAll('[data-nav]').forEach(el => { el.classList.toggle('active', el.dataset.nav === viewName); });
   { const dr = document.getElementById('nav-drawer'); if (dr && dr.classList.contains('open')) toggleMenu(); }
-  ['terminal-view','section-profile','section-announcement','section-chat','section-admin','section-request','section-vipshop','section-hdfoto','section-orders','section-contact','section-analytics','section-capcutpro','section-instagramLikes','section-channelVote','section-whatsappReact','section-netflixPremium','section-restApi'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.add('hide'); });
+  ['terminal-view','section-profile','section-announcement','section-chat','section-admin','section-request','section-vipshop','section-hdfoto','section-orders','section-contact','section-analytics','section-accessControl','section-capcutpro','section-instagramLikes','section-channelVote','section-whatsappReact','section-netflixPremium','section-restApi'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.add('hide'); });
   stopNetflixStockPolling();
   if (viewName === 'generator') document.getElementById('terminal-view').classList.remove('hide');
   else if (viewName === 'orders') { document.getElementById('section-orders').classList.remove('hide'); loadMyOrders(); }
@@ -5395,7 +5591,7 @@ function switchView(viewName) {
     document.getElementById('section-vipshop').classList.remove('hide');
     loadVipShopItems(); loadUserTransactions();
   }
-  else if (viewName === 'restApi') { document.getElementById('section-restApi').classList.remove('hide'); }
+  else if (viewName === 'restApi') { document.getElementById('section-restApi').classList.remove('hide'); renderToolsEndpoints(); }
   else if (viewName === 'profile') { document.getElementById('section-profile').classList.remove('hide'); loadVerifiedEmails(); loadBanggussRestKeyState(); }
   else if (viewName === 'announcement') { document.getElementById('section-announcement').classList.remove('hide'); loadUserAnnouncements(); }
   else if (viewName === 'contact') { document.getElementById('section-contact').classList.remove('hide'); }
@@ -5404,7 +5600,12 @@ function switchView(viewName) {
   else if (viewName === 'admin') {
     if (!isAdminUser) return showToast('Akses ditolak!', 'error');
     document.getElementById('section-admin').classList.remove('hide');
-    loadAdminRedeems(); loadAdminAnnouncements(); loadAdminVipList(); loadAllUsers(); loadVipAccounts(); loadAdminFeatureRequests(); loadAdminVipShop(); loadAdminTransactions(); loadAdminOrders(); loadAdminFeatureAccess(); adminLoadNetflixStock();
+    loadAdminRedeems(); loadAdminAnnouncements(); loadAdminVipList(); loadAllUsers(); loadVipAccounts(); loadAdminFeatureRequests(); loadAdminVipShop(); loadAdminTransactions(); loadAdminOrders(); adminLoadNetflixStock();
+  }
+  else if (viewName === 'accessControl') {
+    if (!isAdminUser) return showToast('Akses ditolak!', 'error');
+    document.getElementById('section-accessControl').classList.remove('hide');
+    loadAdminFeatureAccess(); loadAdminAiModels(); loadAdminApiAccess();
   }
   else if (viewName === 'analytics') {
     if (!isAdminUser) return showToast('Akses ditolak!', 'error');
@@ -5708,12 +5909,31 @@ async function handleWhatsAppProxyCheck() {
   } finally { clearTimeout(killer); btn.disabled = false; btn.textContent = 'Cek Proxy Aktif'; }
 }
 
-// ====== NETFLIX PREMIUM TOKEN POOL ======
+// ====== NETFLIX PREMIUM TOKEN POOL (MODEL V1 / V2) ======
+const NETFLIX_MODEL_META = {
+  v1: { label: 'Netflix Model V1', short: 'Model V1' },
+  v2: { label: 'Netflix Model V2', short: 'Model V2' }
+};
 function netflixAuthPayload() { return { username: loggedInUsername, token: localStorage.getItem('authToken') || '' }; }
+function currentNetflixModel() {
+  const sel = document.getElementById('netflix-model');
+  return (sel && NETFLIX_MODEL_META[sel.value]) ? sel.value : 'v1';
+}
+function netflixModelMeta(key) { return NETFLIX_MODEL_META[key || currentNetflixModel()] || NETFLIX_MODEL_META.v1; }
+function onNetflixModelChange() {
+  loadNetflixAccess();
+  loadNetflixStock();
+  loadNetflixHistory();
+}
 async function loadNetflixAccess() {
   const label = document.getElementById('netflix-access-text');
   const btn = document.getElementById('btn-netflix-generate');
   if (!label || !btn || !loggedInUsername) return;
+  const meta = netflixModelMeta(currentNetflixModel());
+  const stockLabel = document.getElementById('netflix-stock-label');
+  const historyBadge = document.getElementById('netflix-history-model');
+  if (stockLabel) stockLabel.textContent = (currentNetflixModel() === 'v2') ? 'Mode otomatis • tanpa stok admin' : 'Stok ' + meta.short;
+  if (historyBadge) historyBadge.textContent = meta.short;
   try {
     const r = await fetch('/api/feature-access?feature=netflixPremium&username=' + encodeURIComponent(loggedInUsername));
     const d = await r.json(); if (!d.success) throw new Error(d.message || 'Gagal memuat akses');
@@ -5721,7 +5941,7 @@ async function loadNetflixAccess() {
     btn.disabled = (!d.enabled && !isAdminUser) || (d.vipOnly && !d.isVip && !isAdminUser);
     if (!d.enabled && !isAdminUser) btn.textContent = 'Fitur dinonaktifkan';
     else if (d.vipOnly && !d.isVip && !isAdminUser) btn.textContent = 'Khusus VIP';
-    else btn.textContent = 'Generate Netflix Premium';
+    else btn.textContent = 'Generate ' + meta.label + (currentNetflixModel() === 'v2' ? ' • Otomatis' : '');
   } catch (e) { label.textContent = 'Gagal memuat akses fitur'; }
   loadNetflixStock();
 }
@@ -5731,8 +5951,15 @@ function formatIdNumber(n) { return String(Math.max(0, Number(n) || 0)).replace(
 async function loadNetflixStock() {
   const el = document.getElementById('netflix-stock-count');
   if (!el || !loggedInUsername) return;
+  const model = currentNetflixModel();
+  if (model === 'v2') {
+    // Model V2 tidak punya stok admin: tampilkan status auto, tidak perlu fetch stok.
+    el.textContent = 'auto';
+    el.parentElement.style.color = 'var(--info, #3b82f6)';
+    return;
+  }
   try {
-    const r = await fetch('/api/netflix/stock?username=' + encodeURIComponent(loggedInUsername) + '&token=' + encodeURIComponent(localStorage.getItem('authToken') || ''));
+    const r = await fetch('/api/netflix/stock?username=' + encodeURIComponent(loggedInUsername) + '&token=' + encodeURIComponent(localStorage.getItem('authToken') || '') + '&model=' + encodeURIComponent(model));
     const d = await r.json(); if (!d.success) throw new Error(d.message || 'Gagal memuat stok');
     el.textContent = formatIdNumber(d.available);
     el.parentElement.style.color = d.available > 0 ? 'var(--ok)' : 'var(--warn)';
@@ -5751,9 +5978,13 @@ function stopNetflixStockPolling() {
 function netflixHistoryCard(item) {
   const date = new Date(item.timestamp || Date.now()).toLocaleString('id-ID');
   const link = String(item.link || '');
+  const meta = netflixModelMeta(item.model);
+  const title = item.modelLabel || meta.label;
   return '<div style="padding:12px;border:1px solid var(--line-2);border-radius:12px;background:var(--bg-0);">' +
-    '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;"><b style="font-size:12px;color:#ff6670;">Netflix Premium</b><span class="badge badge-ok">Generated</span></div>' +
+    '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;"><b style="font-size:12px;color:#ff6670;">' + escapeHtml(title) + '</b><span class="badge badge-ok">' + escapeHtml(meta.short) + ' • Generated</span></div>' +
     '<div style="margin-top:10px;font-size:10px;color:var(--text-2);">Tanggal Generate</div><div class="mono" style="font-size:11px;margin-top:2px;">' + escapeHtml(date) + '</div>' +
+    (item.expiryHuman ? '<div style="margin-top:8px;font-size:10px;color:var(--text-2);">Kadaluarsa: <span class="mono">' + escapeHtml(String(item.expiryHuman)) + '</span></div>' : '') +
+    (item.profile && (item.profile.country || item.profile.plan) ? '<div style="margin-top:4px;font-size:10px;color:var(--text-2);">Akun: ' + escapeHtml(String(item.profile.plan || '-')) + ' • ' + escapeHtml(String(item.profile.country || '-')) + '</div>' : '') +
     '<div style="margin-top:9px;font-size:10px;color:var(--text-2);">Link Token</div><div class="mono" style="font-size:11px;word-break:break-all;color:var(--text-0);margin-top:3px;">' + escapeHtml(link) + '</div>' +
     '<div style="display:flex;gap:7px;margin-top:10px;"><button class="btn btn-sm" data-link="' + escapeHtml(link).replace(/"/g,'&quot;') + '" onclick="copyNetflixLink(this.dataset.link)">Salin Link</button><a class="btn btn-ghost btn-sm" href="' + escapeHtml(link) + '" target="_blank" rel="noopener noreferrer" style="text-decoration:none;display:inline-flex;align-items:center;">Buka Link ↗</a></div></div>';
 }
@@ -5763,43 +5994,50 @@ function copyNetflixLink(link) {
 }
 async function loadNetflixHistory() {
   const box = document.getElementById('netflix-history-list'); if (!box || !loggedInUsername) return;
+  const model = currentNetflixModel();
+  const historyBadge = document.getElementById('netflix-history-model');
+  if (historyBadge) historyBadge.textContent = netflixModelMeta(model).short;
   box.innerHTML = '<div style="font-size:11px;color:var(--text-2);text-align:center;padding:12px;">Memuat riwayat...</div>';
   try {
-    const r = await fetch('/api/netflix/history?username=' + encodeURIComponent(loggedInUsername) + '&token=' + encodeURIComponent(localStorage.getItem('authToken') || ''));
+    const r = await fetch('/api/netflix/history?username=' + encodeURIComponent(loggedInUsername) + '&token=' + encodeURIComponent(localStorage.getItem('authToken') || '') + '&model=' + encodeURIComponent(model));
     const d = await r.json(); if (!d.success) throw new Error(d.message || 'Gagal');
-    box.innerHTML = d.history && d.history.length ? d.history.map(netflixHistoryCard).join('') : '<div style="font-size:11px;color:var(--text-2);text-align:center;padding:12px;">Belum ada riwayat Netflix.</div>';
+    box.innerHTML = d.history && d.history.length ? d.history.map(netflixHistoryCard).join('') : '<div style="font-size:11px;color:var(--text-2);text-align:center;padding:12px;">Belum ada riwayat ' + netflixModelMeta(model).short + '.</div>';
   } catch (e) { box.innerHTML = '<div style="font-size:11px;color:var(--err);text-align:center;padding:12px;">Gagal memuat riwayat.</div>'; }
 }
 async function handleNetflixGenerate() {
   if (!loggedInUsername) return showToast('Silakan login terlebih dahulu','error');
+  const modelKey = currentNetflixModel();
+  const meta = netflixModelMeta(modelKey);
   const btn=document.getElementById('btn-netflix-generate'), loading=document.getElementById('netflix-loading'), result=document.getElementById('netflix-result');
   btn.disabled=true; loading.classList.remove('hide'); result.classList.add('hide');
   try {
-    const r=await fetch('/api/netflix/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(netflixAuthPayload())});
+    const r=await fetch('/api/netflix/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...netflixAuthPayload(), model:modelKey})});
     const d=await r.json(); if (!d.success) { const er = new Error(d.message || 'Generate gagal'); er.apiData = d; throw er; }
-    result.innerHTML='<div style="padding:12px;border:1px solid rgba(34,197,94,.35);border-radius:10px;background:var(--ok-soft);"><div style="font-size:11px;font-weight:800;color:var(--ok);">Token berhasil diberikan</div><div class="mono" style="font-size:11px;word-break:break-all;margin-top:8px;">'+escapeHtml(d.link)+'</div><div style="display:flex;gap:7px;margin-top:10px;"><button class="btn btn-sm" data-link="'+escapeHtml(d.link).replace(/"/g,'&quot;')+'" onclick="copyNetflixLink(this.dataset.link)">Salin Link</button><a class="btn btn-ghost btn-sm" href="'+escapeHtml(d.link)+'" target="_blank" rel="noopener noreferrer" style="text-decoration:none;display:inline-flex;align-items:center;">Buka Link ↗</a></div></div>';
-    result.insertAdjacentHTML('beforeend', apiRespBlockHtml(d, 'Netflix Premium', 'netflix')); result.classList.remove('hide'); if (d.quotaInfo) updateQuotaDisplay(d.quotaInfo); showToast('Netflix Premium berhasil di-generate','success'); await loadNetflixHistory();
-  } catch(e) { showApiResp(result, e.apiData || apiFailObj(e.message || 'Generate gagal'), 'Netflix Premium', 'netflix'); showToast(e.message || 'Generate gagal','error'); }
+    const doneMeta = netflixModelMeta(d.model || modelKey);
+    result.innerHTML='<div style="padding:12px;border:1px solid rgba(34,197,94,.35);border-radius:10px;background:var(--ok-soft);"><div style="font-size:11px;font-weight:800;color:var(--ok);">Token '+escapeHtml(doneMeta.label)+' berhasil diberikan</div><div class="mono" style="font-size:11px;word-break:break-all;margin-top:8px;">'+escapeHtml(d.link)+'</div><div style="display:flex;gap:7px;margin-top:10px;"><button class="btn btn-sm" data-link="'+escapeHtml(d.link).replace(/"/g,'&quot;')+'" onclick="copyNetflixLink(this.dataset.link)">Salin Link</button><a class="btn btn-ghost btn-sm" href="'+escapeHtml(d.link)+'" target="_blank" rel="noopener noreferrer" style="text-decoration:none;display:inline-flex;align-items:center;">Buka Link ↗</a></div></div>';
+    result.insertAdjacentHTML('beforeend', apiRespBlockHtml(d, doneMeta.label, 'netflix')); result.classList.remove('hide'); if (d.quotaInfo) updateQuotaDisplay(d.quotaInfo); showToast(doneMeta.label + ' berhasil di-generate','success'); await loadNetflixHistory();
+  } catch(e) { showApiResp(result, e.apiData || apiFailObj(e.message || 'Generate gagal'), meta.label, 'netflix'); showToast(e.message || 'Generate gagal','error'); }
   finally { loading.classList.add('hide'); await loadNetflixAccess(); }
 }
 async function adminLoadNetflixStock() {
   const summary=document.getElementById('admin-netflix-stock-summary'), list=document.getElementById('admin-netflix-stock-list');
   if (!summary || !isAdminUser) return;
   try {
-    const r=await fetch('/api/admin/netflix/tokens?username='+encodeURIComponent(loggedInUsername)+'&token='+encodeURIComponent(localStorage.getItem('authToken')||''));
+    const r=await fetch('/api/admin/netflix/tokens?username='+encodeURIComponent(loggedInUsername)+'&token='+encodeURIComponent(localStorage.getItem('authToken')||'')+'&model=v1');
     const d=await r.json(); if (!d.success) throw new Error(d.message || 'Gagal');
-    summary.textContent='Stok tersedia: '+d.available+' • Sudah digunakan: '+d.used+' • Format tidak valid: '+(d.invalidFormat||0)+' • Total: '+d.total;
+    summary.textContent='Model V1 • tersedia: '+d.available+' • Sudah digunakan: '+d.used+' • Format tidak valid: '+(d.invalidFormat||0)+' • Total: '+d.total;
     list.innerHTML=(d.tokens||[]).slice(0,100).map(t=>{
       const badge = !t.validFormat ? '<span class="badge badge-err" title="Link ini tidak dianggap valid saat generate">Format tidak valid</span>' : (t.used?'<span class="badge badge-muted">Terpakai</span>':'<span class="badge badge-ok">Tersedia</span>');
       return '<div style="display:flex;gap:8px;align-items:center;padding:7px;border:1px solid var(--line);border-radius:7px;font-size:10px;"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+escapeHtml(t.link)+'</span>'+badge+'</div>';
-    }).join('') || '<div style="font-size:10px;color:var(--text-2);">Stok masih kosong.</div>';
+    }).join('') || '<div style="font-size:10px;color:var(--text-2);">Stok Model V1 masih kosong.</div>';
   } catch(e) { summary.textContent=e.message || 'Gagal memuat stok'; }
 }
 async function adminAddNetflixTokens() {
-  const area=document.getElementById('admin-netflix-links'); const links=String(area.value||'').split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean);
+  const area=document.getElementById('admin-netflix-links'); if (!area) return;
+  const links=String(area.value||'').split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean);
   if (!links.length) return showToast('Masukkan minimal satu link token','error');
   try {
-    const r=await fetch('/api/admin/netflix/tokens',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...netflixAuthPayload(),links})});
+    const r=await fetch('/api/admin/netflix/tokens',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...netflixAuthPayload(), model:'v1', links})});
     const d=await r.json();
     if (!d.success) {
       if (d.rejected && d.rejected.length) {
@@ -5813,7 +6051,7 @@ async function adminAddNetflixTokens() {
       showToast(d.message+' Ada '+d.rejected.length+' baris ditolak, cek console.','success');
       console.warn('Baris link ditolak:', d.rejected);
     } else {
-      showToast(d.message || 'Stok Netflix ditambahkan','success');
+      showToast(d.message || 'Stok Model V1 ditambahkan','success');
     }
     await adminLoadNetflixStock();
     await loadNetflixStock(); // sinkronkan kartu stok user bila sedang terbuka
@@ -5899,6 +6137,87 @@ async function saveFeatureAccess(featureId, enabled, vipOnly) {
   } catch (e) { showToast(e.message || 'Gagal', 'error'); }
 }
 
+async function loadAdminApiAccess() {
+  const box = document.getElementById('admin-api-access-list');
+  if (!box || !isAdminUser) return;
+  try {
+    const res = await fetch('/api/admin/api-access?username=' + encodeURIComponent(loggedInUsername) + '&token=' + encodeURIComponent(localStorage.getItem('authToken') || ''));
+    const data = await res.json();
+    if (!data.success) throw new Error(data.message || 'Gagal');
+    box.innerHTML = data.apis.map(function(a) {
+      const btn = function(label, vip) {
+        return '<button type="button" class="btn btn-xs" data-path="' + escapeHtml(a.path) + '" data-vip="' + (vip ? '1' : '0') + '" onclick="saveApiAccess(this)"' + (a.vipOnly === vip ? ' disabled style="opacity:.55;"' : '') + '>' + label + '</button>';
+      };
+      return '<div style="padding:9px;border:1px solid var(--line);border-radius:8px;">' +
+        '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;"><b class="mono" style="font-size:11px;overflow-wrap:anywhere;min-width:0;">' + escapeHtml(a.path) + '</b>' +
+        '<span class="badge ' + (a.vipOnly ? 'badge-warn' : 'badge-ok') + '">' + (a.vipOnly ? 'VIP SAJA' : 'SEMUA USER') + '</span></div>' +
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px;">' + btn('Semua User', false) + btn('VIP Saja', true) + '</div></div>';
+    }).join('');
+  } catch (e) { box.innerHTML = '<div style="font-size:11px;color:var(--err);">Gagal memuat pengaturan.</div>'; }
+}
+
+async function saveApiAccess(button) {
+  try {
+    const res = await fetch('/api/admin/api-access', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ username: loggedInUsername, token: localStorage.getItem('authToken') || '', path: button.dataset.path, vipOnly: button.dataset.vip === '1' }) });
+    const data = await res.json();
+    if (!data.success) throw new Error(data.message || 'Gagal menyimpan');
+    showToast('Akses API disimpan', 'success');
+    loadAdminApiAccess();
+  } catch (e) { showToast(e.message || 'Gagal', 'error'); }
+}
+
+// ====== KONTROL MODEL AI BANGGUS (admin): tiap model boleh Semua User atau Khusus VIP ======
+let adminAiModelCache = [];
+async function loadAdminAiModels(force) {
+  const box = document.getElementById('admin-ai-models-list');
+  if (!box || !isAdminUser) return;
+  if (!force && adminAiModelCache.length) { renderAdminAiModels(); return; }
+  try {
+    const res = await fetch('/api/banggus-ai/admin-settings?username=' + encodeURIComponent(loggedInUsername) + '&token=' + encodeURIComponent(localStorage.getItem('authToken') || ''));
+    const data = await res.json();
+    if (!data.success) throw new Error(data.message || 'Gagal memuat');
+    adminAiModelCache = (data.settings && data.settings.models) || [];
+    renderAdminAiModels();
+  } catch (e) {
+    box.innerHTML = '<div style="font-size:11px;color:var(--err);">Gagal memuat model AI: ' + escapeHtml(e.message || 'Coba refresh.') + '</div>';
+  }
+}
+function renderAdminAiModels() {
+  const box = document.getElementById('admin-ai-models-list');
+  if (!box) return;
+  if (!adminAiModelCache.length) { box.innerHTML = '<div style="font-size:11px;color:var(--text-2);">Tidak ada model tersedia.</div>'; return; }
+  const levelLabel = { high:'Kualitas tinggi', medium:'Kualitas sedang', low:'Kualitas dasar' };
+  box.innerHTML = adminAiModelCache.map(function(m) {
+    const vip = !!m.vipOnly;
+    const meta = [];
+    if (levelLabel[m.level]) meta.push(levelLabel[m.level]);
+    if (m.speed === 'cepat') meta.push('cepat');
+    return '<div style="padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--bg-0);">' +
+      '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">' +
+        '<div style="min-width:0;"><b style="font-size:12px;">' + escapeHtml(m.name || m.id) + '</b>' +
+        '<div style="font-size:9.5px;color:var(--text-2);overflow-wrap:anywhere;">' + escapeHtml(m.id) + (meta.length ? ' • ' + meta.join(' • ') : '') + '</div></div>' +
+        '<span class="badge ' + (vip ? 'badge-warn' : 'badge-ok') + '">' + (vip ? 'KHUSUS VIP' : 'SEMUA USER') + '</span>' +
+      '</div>' +
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px;">' +
+        '<button class="btn btn-xs" ' + (!vip ? 'disabled style="opacity:.55;"' : '') + ' onclick="saveAdminAiModel(\\'' + m.id + '\\',false)">Semua User</button>' +
+        '<button class="btn btn-xs" ' + (vip ? 'disabled style="opacity:.55;"' : '') + ' style="background:var(--warn);color:#3a2800;" onclick="saveAdminAiModel(\\'' + m.id + '\\',true)">VIP Saja</button>' +
+      '</div></div>';
+  }).join('');
+}
+async function saveAdminAiModel(modelId, vipOnly) {
+  try {
+    const res = await fetch('/api/banggus-ai/admin-settings', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ username: loggedInUsername, token: localStorage.getItem('authToken') || '', settings: { models: [{ id: modelId, vipOnly: !!vipOnly }] } })
+    });
+    const data = await res.json();
+    if (!data.success) throw new Error(data.message || 'Gagal menyimpan');
+    if (data.settings && Array.isArray(data.settings.models)) adminAiModelCache = data.settings.models;
+    renderAdminAiModels();
+    showToast(vipOnly ? 'Model dikunci untuk VIP saja.' : 'Model terbuka untuk semua user.', 'success');
+  } catch (e) { showToast(e.message || 'Gagal menyimpan pengaturan model.', 'error'); }
+}
+
 // ====== ENDPOINT / URL TIAP FITUR (sisi klien) ======
 const FEATURE_PATHS = ${JSON.stringify(FEATURE_PATHS)};
 const FEATURE_ROUTE_MAP = ${JSON.stringify(FEATURE_ROUTE_MAP)};
@@ -5912,7 +6231,7 @@ function normalizeClientFeaturePath(p) {
 
 function featureUrlSync(viewName) {
   if (featureUrlSilent) return;
-  if ((viewName === 'admin' || viewName === 'analytics') && !isAdminUser) return;
+  if ((viewName === 'admin' || viewName === 'analytics' || viewName === 'accessControl') && !isAdminUser) return;
   var target = FEATURE_PATHS[viewName];
   if (!target || location.pathname === target) return;
   try { history.pushState({ view: viewName }, '', target); } catch (e) {}
@@ -5968,8 +6287,258 @@ function copyBanggussRestKey() {
   if(v && navigator.clipboard) navigator.clipboard.writeText(v).then(()=>showToast('API key disalin.','success')).catch(()=>showToast('Gagal menyalin API key.','error'));
 }
 function toggleRestEndpoint(id) { var p=document.getElementById('rest-panel-'+id); if(p)p.classList.toggle('hide'); }
+function toggleRestGroup(id) {
+  var p=document.getElementById('rest-group-'+id); if(!p)return;
+  p.classList.toggle('hide');
+  var c=document.getElementById('rest-group-chevron-'+id);
+  if(c) c.style.transform = p.classList.contains('hide') ? 'rotate(-90deg)' : '';
+}
 function restApiBaseUrl() { return location.origin; }
+
+// ====== TOOLS DAFTAR ENDPOINT (grup Tools) ======
+// Path lokal sama persis dengan API upstream; cURL yang disalin menunjuk ke server sendiri (codingan),
+// dan respons JSON ditampilkan dari server (bukan menempel langsung ke API upstream).
+var TOOL_ENDPOINTS = [
+  { id:'sc_ml',           method:'GET',  path:'/api/tools/sc_ml',              desc:'Pencarian sc_ml',              params:[{key:'q',label:'Query (q)',placeholder:'Kata kunci'}] },
+  { id:'netflix-token',   method:'GET',  path:'/api/tools/netflix-token',      desc:'Token Netflix (cookie)',      params:[] },
+  { id:'imgbb-compress',  method:'POST', path:'/api/imgbb/compress-image',     desc:'Kompres ukuran gambar',        upload:true, params:[{key:'file',label:'File (URL / data URL)',placeholder:'https://...'}] },
+  { id:'imgbb-upscale',   method:'POST', path:'/api/imgbb/upscale-image',      desc:'Upscale resolusi gambar',     upload:true, params:[{key:'file',label:'File (URL / data URL)',placeholder:'https://...'},{key:'upscale',label:'Faktor Upscale',placeholder:'4'}] },
+  { id:'imgbb-removebg',  method:'POST', path:'/api/imgbb/remove-background',  desc:'Hapus background gambar',     upload:true, params:[{key:'file',label:'File (URL / data URL)',placeholder:'https://...'}] },
+  { id:'search-spotify',  method:'GET',  path:'/api/search/spotify',          desc:'Cari lagu di Spotify',        params:[{key:'q',label:'Query (q)',placeholder:'Judul lagu / artis'}] },
+  { id:'stalk-ch',        method:'GET',  path:'/api/stalk/ch',                desc:'Stalk channel WhatsApp',      params:[{key:'url',label:'URL Channel',placeholder:'https://whatsapp.com/channel/...'}] },
+  { id:'stalk-twitter',   method:'GET',  path:'/api/stalk/twitter',           desc:'Stalk profil Twitter / X',    params:[{key:'username',label:'Username',placeholder:'tanpa @'}] },
+  { id:'stalk-gc',        method:'GET',  path:'/api/stalk/gc',                desc:'Stalk grup WhatsApp',         params:[{key:'url',label:'URL Undangan Grup',placeholder:'https://chat.whatsapp.com/...'}] },
+  { id:'dl-ytmp4',        method:'GET',  path:'/api/download/ytmp4',          desc:'Download YouTube MP4',        params:[{key:'url',label:'URL YouTube',placeholder:'https://youtu.be/...'}] },
+  { id:'dl-instagram',    method:'GET',  path:'/api/download/instagram',       desc:'Download Instagram',           params:[{key:'url',label:'URL Post / Reel',placeholder:'https://instagram.com/...'}] },
+  { id:'dl-tiktok',       method:'GET',  path:'/api/download/tiktok',         desc:'Download TikTok tanpa watermark', params:[{key:'url',label:'URL TikTok',placeholder:'https://www.tiktok.com/...'}] },
+  { id:'dl-spotify',      method:'GET',  path:'/api/download/spotify',        desc:'Download lagu Spotify',      params:[{key:'url',label:'URL Spotify',placeholder:'https://open.spotify.com/track/...'}] },
+  { id:'dl-terabox',      method:'GET',  path:'/api/download/terabox',        desc:'Download file Terabox',      params:[{key:'url',label:'URL Terabox',placeholder:'https://1024terabox.com/s/...'}] }
+];
+// ====== UPLOAD FOTO LANGSUNG DI PANEL TES TOOLS (imgbb) ======
+var TOOL_FILE_MAX_BYTES = 8 * 1024 * 1024;
+var TOOL_ALLOWED_IMAGE_TYPES = ['image/png','image/jpeg','image/webp'];
+var toolPendingFiles = {};
+var toolPreviews = {};
+function onToolFileSelect(id, input){
+  var f = input && input.files && input.files[0];
+  input.value = '';
+  if(!f){ clearToolFile(id); return; }
+  if(TOOL_ALLOWED_IMAGE_TYPES.indexOf(f.type) === -1){ showToast('Format harus JPG, PNG, atau WEBP.','error'); return; }
+  if(f.size > TOOL_FILE_MAX_BYTES){ showToast('Ukuran foto maksimal 8 MB.','error'); return; }
+  setToolFile(id, f);
+}
+function setToolFile(id, f){
+  if(TOOL_ALLOWED_IMAGE_TYPES.indexOf(f.type) === -1){ showToast('Format harus JPG, PNG, atau WEBP.','error'); return; }
+  if(f.size > TOOL_FILE_MAX_BYTES){ showToast('Ukuran foto maksimal 8 MB.','error'); return; }
+  var reader = new FileReader();
+  reader.onload = function(){
+    toolPendingFiles[id] = f;
+    toolPreviews[id] = String(reader.result||'');
+    updateToolFileInfo(id);
+    hideToolResult(id);
+  };
+  reader.onerror = function(){ showToast('Gagal membaca foto. Coba pilih ulang.','error'); };
+  reader.readAsDataURL(f);
+}
+function handleToolDrop(event, id){
+  event.preventDefault();
+  var f = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
+  if(f) setToolFile(id, f);
+}
+function clearToolFile(id){
+  toolPendingFiles[id] = null;
+  toolPreviews[id] = '';
+  updateToolFileInfo(id);
+  hideToolResult(id);
+}
+function updateToolFileInfo(id){
+  var el = document.getElementById('rest-file-info-tool-'+id);
+  if(!el) return;
+  var f = toolPendingFiles[id];
+  var img = document.getElementById('tool-preview-img-'+id);
+  if(f) img.src = toolPreviews[id]; else img.removeAttribute('src');
+  document.getElementById('tool-preview-wrap-'+id).classList.toggle('hide', !f);
+  document.getElementById('tool-empty-'+id).classList.toggle('hide', !!f);
+  el.textContent = f ? (f.name+' • '+Math.max(1,Math.round(f.size/1024))+' KB') : '';
+}
+function hideToolResult(id){
+  var box = document.getElementById('tool-compare-box-'+id);
+  if(box) box.classList.add('hide');
+}
+function updateToolSlider(id, val){
+  var v = Math.max(0, Math.min(100, parseFloat(val)||0));
+  document.getElementById('tool-before-layer-'+id).style.clipPath = 'inset(0 '+(100-v)+'% 0 0)';
+  document.getElementById('tool-line-'+id).style.left = v+'%';
+}
+function findToolImage(o, depth){
+  depth = depth || 0;
+  if(!o || depth > 5) return '';
+  if(typeof o === 'string') return (o.indexOf('http://')===0 || o.indexOf('https://')===0 || o.indexOf('data:image/')===0) ? o : '';
+  if(typeof o !== 'object') return '';
+  var keys = ['url','result','image','output','download','link','upscaled','hd','data'].concat(Object.keys(o));
+  for(var i=0;i<keys.length;i++){ var found = findToolImage(o[keys[i]], depth+1); if(found) return found; }
+  return '';
+}
+function showToolResult(id, before, after){
+  var b = document.getElementById('tool-before-img-'+id);
+  var a = document.getElementById('tool-after-img-'+id);
+  var dims = document.getElementById('tool-dims-'+id);
+  dims.textContent = '';
+  var update = function(){ if(b.naturalWidth && a.naturalWidth) dims.textContent = b.naturalWidth+'x'+b.naturalHeight+' → '+a.naturalWidth+'x'+a.naturalHeight; };
+  b.onload = update; a.onload = update;
+  b.src = before; a.src = after;
+  document.getElementById('tool-range-'+id).value = 50;
+  updateToolSlider(id, 50);
+  document.getElementById('tool-compare-box-'+id).classList.remove('hide');
+}
+function downloadToolResult(id){
+  var src = document.getElementById('tool-after-img-'+id).src;
+  if(!src) return;
+  var link = document.createElement('a');
+  link.href = src; link.download = 'hasil-'+id+'-'+Date.now()+'.png';
+  link.target = '_blank'; link.rel = 'noopener';
+  document.body.appendChild(link); link.click(); link.remove();
+}
+function readToolFileAsDataUrl(id){
+  return new Promise(function(resolve,reject){
+    var f = toolPendingFiles[id];
+    if(!f) return resolve('');
+    var reader = new FileReader();
+    reader.onload = function(){ resolve(String(reader.result||'')); };
+    reader.onerror = function(){ reject(new Error('Gagal membaca foto. Coba pilih ulang.')); };
+    reader.readAsDataURL(f);
+  });
+}
+function renderToolsEndpoints() {
+  var wrap=document.getElementById('tools-endpoint-list'); if(!wrap)return;
+  wrap.innerHTML = TOOL_ENDPOINTS.map(function(ep){
+    var inputs = ep.params.map(function(p){
+      return '<label style="font-size:11px;font-weight:700;">'+p.label+'</label>'+
+        '<input id="rest-param-tool-'+ep.id+'-'+p.key+'" class="inp" placeholder="'+(p.placeholder||'')+'" style="font-size:11.5px;">';
+    }).join('');
+    if(!inputs) inputs='<div style="font-size:11px;color:var(--text-2);">Endpoint tanpa parameter — langsung jalankan.</div>';
+    var methodBg = ep.method==='POST' ? '#f59e0b' : '#08a8df';
+    return '<div class="rest-endpoint" style="border:1px solid var(--line);border-radius:12px;overflow:hidden;">'+
+      '<button type="button" onclick="toggleRestEndpoint(\\'tool-'+ep.id+'\\')" style="width:100%;display:flex;align-items:center;gap:12px;padding:13px 14px;background:transparent;border:0;text-align:left;color:inherit;">'+
+        '<span style="background:'+methodBg+';color:white;padding:6px 10px;border-radius:5px;font-size:10px;font-weight:800;">'+ep.method+'</span>'+
+        '<span style="flex:1;min-width:0;"><b style="font-family:monospace;font-size:11.5px;overflow-wrap:anywhere;">'+ep.path+'</b>'+
+        '<span style="display:block;color:var(--text-2);font-size:11px;margin-top:3px;">'+ep.desc+'</span></span>'+
+        '<span id="rest-chevron-tool-'+ep.id+'">⌄</span>'+
+      '</button>'+
+      '<div id="rest-panel-tool-'+ep.id+'" class="hide" style="padding:12px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px;">'+
+        inputs+
+        (ep.upload ?
+          '<label for="rest-file-tool-'+ep.id+'" ondragover="event.preventDefault()" ondrop="handleToolDrop(event,\\''+ep.id+'\\')" style="display:flex;flex-direction:column;align-items:center;gap:8px;padding:16px 12px;border:2px dashed rgba(34,211,238,0.4);border-radius:12px;background:var(--bg-0);cursor:pointer;text-align:center;">'+
+            '<div id="tool-empty-'+ep.id+'"><div style="font-weight:700;font-size:12.5px;">Tap untuk upload foto</div><div style="font-size:10.5px;color:var(--text-2);">JPG, PNG, WEBP • Maks 8MB</div></div>'+
+            '<div id="tool-preview-wrap-'+ep.id+'" class="hide" style="width:100%;">'+
+              '<img id="tool-preview-img-'+ep.id+'" alt="Foto yang akan dikirim" style="max-width:100%;max-height:260px;border-radius:8px;display:block;margin:0 auto;">'+
+              '<div id="rest-file-info-tool-'+ep.id+'" class="mono" style="font-size:10.5px;color:var(--text-1);margin-top:8px;word-break:break-all;"></div>'+
+              '<div style="font-size:10px;color:var(--text-2);margin-top:2px;">Tap untuk ganti foto</div>'+
+            '</div>'+
+          '</label>'+
+          '<input type="file" id="rest-file-tool-'+ep.id+'" accept="image/png,image/jpeg,image/webp" style="display:none;" onchange="onToolFileSelect(\\''+ep.id+'\\',this)">'+
+          '<button type="button" class="btn btn-ghost btn-xs" onclick="clearToolFile(\\''+ep.id+'\\')">Hapus Foto</button>'
+          : '')+
+        '<div style="display:flex;gap:8px;align-items:stretch;">'+
+          '<button onclick="testToolEndpoint(\\''+ep.id+'\\')" class="btn" style="flex:1;background:#cbb8ff;color:#21133f;border:1px solid #9670d9;">▶ EXECUTE</button>'+
+          '<button onclick="copyRestCurl(\\'tool-'+ep.id+'\\')" class="btn btn-ghost" title="Salin cURL">▢</button>'+
+        '</div>'+
+        (ep.upload ?
+          '<div id="tool-compare-box-'+ep.id+'" class="hide" style="display:flex;flex-direction:column;gap:10px;">'+
+            '<div style="display:flex;justify-content:space-between;align-items:center;"><b style="font-size:12px;color:#67e8f9;">Sebelum &amp; Sesudah</b><span id="tool-dims-'+ep.id+'" class="mono" style="font-size:9.5px;color:var(--text-2);"></span></div>'+
+            '<div class="hd-compare">'+
+              '<img id="tool-after-img-'+ep.id+'" alt="Sesudah">'+
+              '<div class="hd-before-layer" id="tool-before-layer-'+ep.id+'"><img id="tool-before-img-'+ep.id+'" alt="Sebelum"></div>'+
+              '<span class="hd-tag" style="left:8px;">Sebelum</span><span class="hd-tag" style="right:8px;">Sesudah</span>'+
+              '<div class="hd-slider-line" id="tool-line-'+ep.id+'"><div class="hd-slider-knob">&#8596;</div></div>'+
+              '<input type="range" min="0" max="100" value="50" id="tool-range-'+ep.id+'" class="hd-range" oninput="updateToolSlider(\\''+ep.id+'\\',this.value)">'+
+            '</div>'+
+            '<div style="font-size:10px;color:var(--text-2);text-align:center;">Geser untuk membandingkan sebelum dan sesudah</div>'+
+            '<button type="button" class="btn btn-hd" onclick="downloadToolResult(\\''+ep.id+'\\')">Download Hasil</button>'+
+          '</div>'
+          : '')+
+        '<pre id="rest-result-tool-'+ep.id+'" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;background:var(--bg-1);padding:10px;border-radius:8px;font-size:10px;">Response akan tampil di sini.</pre>'+
+      '</div>'+
+    '</div>';
+  }).join('');
+  var badge=document.getElementById('rest-tools-count'); if(badge) badge.textContent=TOOL_ENDPOINTS.length+' EPS';
+  TOOL_ENDPOINTS.forEach(function(ep){ if(ep.upload) updateToolFileInfo(ep.id); });
+}
+async function testToolEndpoint(id) {
+  var ep=TOOL_ENDPOINTS.find(function(e){return e.id===id;});
+  var out=document.getElementById('rest-result-tool-'+id);
+  if(!ep||!out)return;
+  var key=currentApiKey();
+  if(!key){ out.textContent='API key belum siap. Buka menu Profil lalu salin API key.'; return; }
+  var params={};
+  ep.params.forEach(function(p){
+    var el=document.getElementById('rest-param-tool-'+id+'-'+p.key);
+    params[p.key]=el?el.value:(p.key==='upscale'?'4':'');
+  });
+  if(ep.upload && toolPendingFiles[id]){
+    out.textContent='Membaca foto...';
+    try {
+      var dataUrl=await readToolFileAsDataUrl(id);
+      if(!dataUrl){ out.textContent=JSON.stringify({success:false,status:false,error:'Foto tidak terbaca. Pilih ulang foto.'},null,2); return; }
+      params.file=dataUrl;
+    } catch(fe){
+      out.textContent=JSON.stringify({success:false,status:false,error:fe.message||'Gagal membaca foto.'},null,2); return;
+    }
+  }
+  if(ep.upload && !String(params.file||'').trim()){ out.textContent='Pilih foto dulu, atau isi URL gambar pada kolom File.'; showToast('Upload foto dulu!','error'); return; }
+  if(ep.upload) hideToolResult(id);
+  if(id==='imgbb-upscale' && (!params.upscale || params.upscale==='')) params.upscale='4';
+  out.textContent='Sedang menjalankan endpoint...';
+  try {
+    var url=restApiBaseUrl()+ep.path;
+    var headers={'Content-Type':'application/json','X-Api-Key':key,'X-Username':loggedInUsername||''};
+    var opts={method:ep.method,headers:headers};
+    if(ep.method==='GET'){
+      var qs=Object.keys(params).filter(function(k){return params[k]!==''&&params[k]!=null;})
+        .map(function(k){return k+'='+encodeURIComponent(params[k]);}).join('&');
+      if(qs) url+='?'+qs;
+    } else { opts.body=JSON.stringify(params); }
+    var r=await fetch(url,opts);
+    var d=await r.json();
+    // Data gambar base64 yang sangat panjang dipotong agar respon JSON tetap terbaca
+    out.textContent=JSON.stringify(d,function(k,v){ return (typeof v==='string' && v.indexOf('data:image/')===0) ? v.slice(0,60)+'... (data gambar)' : v; },2);
+    if(ep.upload && d.status!==false && d.success!==false){
+      var after=findToolImage(d);
+      if(after) showToolResult(id, params.file, after);
+    }
+  } catch(e) {
+    out.textContent=JSON.stringify({success:false,status:false,error:e.message||'Koneksi gagal'},null,2);
+  }
+}
+function buildToolCurl(which) {
+  var ep=TOOL_ENDPOINTS.find(function(e){return 'tool-'+e.id===which;});
+  if(!ep) return '';
+  var key=currentApiKey()||'API_KEY_ANDA';
+  var ua='Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36';
+  var params={};
+  ep.params.forEach(function(p){
+    var el=document.getElementById('rest-param-tool-'+ep.id+'-'+p.key);
+    params[p.key]=el?el.value:(p.key==='upscale'?'4':'');
+  });
+  if(ep.upload && toolPendingFiles[ep.id]) params.file='<foto dari tombol Pilih Foto — jalankan lewat EXECUTE; cURL teks tidak memuat biner foto>';
+  var url=restApiBaseUrl()+ep.path;
+  if(ep.method==='GET'){
+    var qs=Object.keys(params).filter(function(k){return params[k]!==''&&params[k]!=null;})
+      .map(function(k){return k+'='+encodeURIComponent(params[k]);}).join('&');
+    if(qs) url+='?'+qs;
+  }
+  var lines=[
+    'curl -X '+ep.method+' "'+url+'" \\\\',
+    '  -H "User-Agent: '+ua+'" \\\\',
+    '  -H "Content-Type: application/json" \\\\',
+    '  -H "X-apikey: '+key+'" \\\\'
+  ];
+  if(ep.method==='POST') lines.push("  -d '"+JSON.stringify(params).replace(/'/g,"\\\\'")+"'");
+  else lines.push("  -d '{}'");
+  return lines.join('\\n');
+}
 function buildRestCurl(which) {
+  if(typeof which==='string' && which.indexOf('tool-')===0) return buildToolCurl(which);
   var key=currentApiKey()||'API_KEY_ANDA';
   var ua='Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36';
   var email=which==='magiclink'?(document.getElementById('rest-test-email').value||'email@contoh.com'):(document.getElementById('rest-verify-email').value||'email@contoh.com');
@@ -6008,7 +6577,7 @@ function applyFeatureRoute() {
   var view = FEATURE_ROUTE_MAP[normalizeClientFeaturePath(location.pathname)];
   if (!view) return;
   if (isFeatureHidden(VIEW_FEATURE_ID[view])) view = getFallbackView();
-  if ((view === 'admin' || view === 'analytics') && !isAdminUser) {
+  if ((view === 'admin' || view === 'analytics' || view === 'accessControl') && !isAdminUser) {
     showToast('Akses ditolak!', 'error');
     try { history.replaceState({ view: 'generator' }, '', FEATURE_PATHS.generator); } catch (e) {}
     return;
@@ -6022,7 +6591,7 @@ function applyFeatureRoute() {
 window.addEventListener('popstate', function() {
   if (!loggedInUsername) return;
   var view = FEATURE_ROUTE_MAP[normalizeClientFeaturePath(location.pathname)] || 'generator';
-  if ((view === 'admin' || view === 'analytics') && !isAdminUser) view = 'generator';
+  if ((view === 'admin' || view === 'analytics' || view === 'accessControl') && !isAdminUser) view = 'generator';
   openFeatureView(view);
 });
 
@@ -6600,7 +7169,7 @@ function applySession(data) {
   loadGlobalChat();
   chatRefreshInterval = setInterval(() => { if (!isPageVisible) return; if (currentView !== 'chat') checkNewChatMessages(); else loadGlobalChat(); }, CACHE_DURATION.chat);
   const roleBadge = document.getElementById('role-badge');
-  if (data.isAdmin) { roleBadge.className = 'badge badge-warn'; roleBadge.innerText = 'Admin'; document.getElementById('nav-admin-btn').classList.remove('hide'); document.getElementById('nav-analytics-btn').classList.remove('hide'); }
+  if (data.isAdmin) { roleBadge.className = 'badge badge-warn'; roleBadge.innerText = 'Admin'; document.getElementById('nav-admin-btn').classList.remove('hide'); document.getElementById('nav-analytics-btn').classList.remove('hide'); document.getElementById('nav-access-btn').classList.remove('hide'); }
   else if (data.isVip) { roleBadge.className = 'badge badge-accent'; roleBadge.innerText = 'VIP'; }
   else { roleBadge.className = 'badge badge-muted'; roleBadge.innerText = 'User'; }
   refreshFeatureVisibility().then(function() { try { applyFeatureRoute(); } catch (e) {} }, function() { try { applyFeatureRoute(); } catch (e) {} });
@@ -8421,9 +8990,7 @@ ${BANGGUS_AI_UI}
 </body>
 </html>`;
 
-// ==========================================
-// SERVER
-// ==========================================
+// ====== SERVER ======
 const PORT = process.env.PORT || 3001;
 
 // ====== VALIDASI LINK TOKEN NETFLIX ======
@@ -8461,27 +9028,87 @@ function isValidStoredTokenLink(link) {
   return /^https:\/\//i.test(String(link || ''));
 }
 
+// ====== MODEL NETFLIX PREMIUM ======
+// V1 = stok link manual dari admin (netflixTokens).
+// V2 = auto-generate dari layanan eksternal (tanpa stok admin); riwayat tetap dipisah.
+// Keduanya memakai LIMIT KUOTA YANG SAMA (consumeFeatureQuota 'netflixPremium').
+const NETFLIX_MODELS = {
+  v1: { label: 'Netflix Model V1', short: 'Model V1', poolNode: 'netflixTokens',    historyRoot: 'netflixHistory',    statsNode: 'netflixStats' },
+  v2: { label: 'Netflix Model V2', short: 'Model V2', poolNode: 'netflixTokensV2', historyRoot: 'netflixHistoryV2', statsNode: 'netflixStatsV2' }
+};
+function resolveNetflixModel(input) {
+  const key = String(input || 'v1').toLowerCase();
+  const cfg = NETFLIX_MODELS[key];
+  if (!cfg) return null;
+  return { key, ...cfg };
+}
+
+// ====== UPSTREAM AUTO-GENERATE UNTUK MODEL V2 (TANPA STOK ADMIN) ======
+// Model V2 memanggil layanan generator publik setiap user menekan Generate,
+// sehingga admin tidak perlu mengisi stok V2. Pola ini sama seperti fungsi
+// generate() pada script CLI: POST {} ke /api/auto-generate, lalu ambil link.
+const NFTOKEN_BASE_URL = process.env.NFTOKEN_BASE_URL || 'https://nftoken.zone.id';
+const NFTOKEN_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const NFTOKEN_TIMEOUT = 15000;
+function extractNftokenLink(data) {
+  if (!data || typeof data !== 'object') return '';
+  const links = (data.links && typeof data.links === 'object') ? data.links : {};
+  return String(links.pc || links.android || links.tv || data.url || data.tokenUrl || '').trim();
+}
+async function fetchNftokenAutoGenerate() {
+  const body = Buffer.from(JSON.stringify({}), 'utf8');
+  const resp = await httpRequestBuffer(NFTOKEN_BASE_URL + '/api/auto-generate', {
+    method: 'POST',
+    headers: {
+      'User-Agent': NFTOKEN_UA,
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'Origin': NFTOKEN_BASE_URL,
+      'Referer': NFTOKEN_BASE_URL + '/',
+      'Content-Length': body.length
+    },
+    body,
+    timeout: NFTOKEN_TIMEOUT
+  }, 2);
+  const raw = resp.body.toString('utf8');
+  let data = null;
+  try { data = JSON.parse(raw); } catch (e) { data = null; }
+  if (resp.status < 200 || resp.status >= 300) {
+    const msg = data && (data.error || data.message) ? String(data.error || data.message) : 'Layanan generator Netflix Model V2 sedang bermasalah.';
+    throw Object.assign(new Error(msg), { isSafe: true, upstreamStatus: resp.status, upstreamRaw: raw.slice(0, 800) });
+  }
+  if (!data || data.success === false) {
+    const msg = data && (data.error || data.message) ? String(data.error || data.message) : 'Generator belum mengembalikan link. Coba lagi sebentar.';
+    throw Object.assign(new Error(msg), { isSafe: true, upstreamData: data });
+  }
+  const link = extractNftokenLink(data);
+  if (!link) throw Object.assign(new Error('Link token tidak ditemukan di respons generator. Coba lagi.'), { isSafe: true, upstreamData: data });
+  return { link, raw: data };
+}
+
 // ====== HITUNGAN STOK AKUN AKTIF UNTUK DITAMPILKAN KE USER ======
 // Angka yang dilihat user bersifat KUMULATIF: hanya BERTAMBAH saat admin menambah stok,
 // dan TIDAK PERNAH turun walau user melakukan generate token.
-async function getNetflixDisplayStockCount() {
-  const statsRef = ref(db, 'netflixStats/activeStockCount');
+async function getNetflixDisplayStockCount(modelKey) {
+  const model = resolveNetflixModel(modelKey) || resolveNetflixModel('v1');
+  const statsRef = ref(db, model.statsNode + '/activeStockCount');
   const snap = await get(statsRef);
   if (snap.exists()) return Math.max(0, Number(snap.val()) || 0);
-  // Seed pertama kali: hitung semua link valid yang pernah masuk ke stok.
-  const poolSnap = await get(child(ref(db), 'netflixTokens'));
+  // Seed pertama kali: hitung semua link valid yang pernah masuk ke stok model ini.
+  const poolSnap = await get(child(ref(db), model.poolNode));
   const pool = poolSnap.exists() ? poolSnap.val() : {};
   const seed = Object.values(pool).filter(v => v && typeof v === 'object' && isValidStoredTokenLink(v.link)).length;
   try { await set(statsRef, seed); } catch(e) {}
   return seed;
 }
-async function bumpNetflixDisplayStock(count) {
+async function bumpNetflixDisplayStock(modelKey, count) {
   if (!(count > 0)) return;
+  const model = resolveNetflixModel(modelKey) || resolveNetflixModel('v1');
   try {
-    await update(ref(db, 'netflixStats'), { activeStockCount: increment(count) });
+    await update(ref(db, model.statsNode), { activeStockCount: increment(count) });
   } catch(e) {
-    const cur = await getNetflixDisplayStockCount();
-    await set(ref(db, 'netflixStats/activeStockCount'), cur + count);
+    const cur = await getNetflixDisplayStockCount(model.key);
+    await set(ref(db, model.statsNode + '/activeStockCount'), cur + count);
   }
 }
 
@@ -8585,7 +9212,8 @@ const API_FEATURE_MAP = {
   '/api/whatsapp-channel-check':  { feature: 'React WhatsApp',   type: 'whatsapp-react' },
   '/api/netflix/generate':        { feature: 'Netflix Premium',  type: 'netflix' },
   '/api/netflix/stock':           { feature: 'Netflix Premium',  type: 'netflix' },
-  '/api/netflix/history':         { feature: 'Netflix Premium',  type: 'netflix' }
+  '/api/netflix/history':         { feature: 'Netflix Premium',  type: 'netflix' },
+  ...Object.fromEntries(KYZZ_TOOLS_ENDPOINTS.map(e => [e.path, { feature: 'Tools', type: 'tools' }]))
 };
 function wrapApiResponse(code, data, res) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return data;
@@ -8627,12 +9255,12 @@ function readBody(req) {
 }
 
 
-// ================= BANGGUS AI =================
+// ====== BANGGUS AI ======
 // Provider model teks: API Kyzz (POST {"prompt": "..."} dengan header X-apikey).
 // Kunci API sebaiknya disimpan di environment variable KYZZ_API_KEY (nilai di bawah hanya cadangan).
 // Foto dibaca lewat langkah "vision" terpisah (DeepAI / BANGGUS_VISION_URL), hasilnya diteruskan ke model terpilih.
 const KYZZ_AI_BASE = 'https://api.kyzznekoo.my.id/api/ai/';
-const KYZZ_AI_KEY = String(process.env.KYZZ_API_KEY || 'sk_xof_c55534e72b71ed35f19e214cdd8d4717');
+const KYZZ_AI_KEY = KYZZ_MASTER_KEY;
 const KYZZ_AI_UA = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36';
 // Naikkan angka ini bila daftar model bawaan diganti, agar daftar model lama di database otomatis diganti.
 const BANGGUS_MODELS_VERSION = 2;
@@ -8957,7 +9585,7 @@ async function banggusCallVision(messages, modelName, image) {
 }
 
 
-// ===== REST API BANGGUSS + API KEY =====
+// ====== REST API BANGGUSS + API KEY ======
 // Satu pemanggilan endpoint maupun Execute tester memakai 10 limit request akun; kegagalan mengembalikan limit.
 const REST_API_PREFIX = 'banggus_';
 const REST_API_FEATURE = 'restApi';
@@ -9049,16 +9677,20 @@ async function enforceFeatureApiKey(req, res, parsedUrl) {
     jsonResponse(res, 401, { success: false, code: 'API_KEY_INVALID', message: 'API key tidak valid atau sudah diganti. Ambil API key terbaru di menu Profil.' });
     return false;
   }
-  const claimed = String((body && typeof body === 'object' && body.username) || parsedUrl.searchParams.get('username') || '').toLowerCase();
+  // Di /api/stalk/twitter, "username" adalah akun Twitter yang dicari, bukan akun pemakai API.
+  const queryUser = parsedUrl.pathname === '/api/stalk/twitter' ? '' : parsedUrl.searchParams.get('username');
+  const claimed = String((body && typeof body === 'object' && body.username) || queryUser || '').toLowerCase();
   if (claimed && claimed !== owner.username) {
     jsonResponse(res, 403, { success: false, code: 'API_KEY_MISMATCH', message: 'API key ini bukan milik akun yang sedang digunakan.' });
     return false;
   }
   req.apiKeyOwner = owner.username;
+  await demoteExhaustedVip(owner.username);
   return true;
 }
 
-async function reserveRestApiLimit(username) {
+async function reserveRestApiLimit(username, req) {
+  if (req) req.limitUser = username;
   const clean = String(username).toLowerCase();
   await checkAndExpireBonusQuota(clean);
   const u = await getUserFromDb(clean);
@@ -9114,6 +9746,10 @@ const server = http.createServer(async (req, res) => {
     return res.end('Bad request.');
   }
   trackUserRequest(req, res, parsedUrl);
+  res.on('finish', () => {
+    const name = req.apiKeyOwner || req.limitUser;
+    if (name) demoteExhaustedVip(name).catch(e => console.error('[VIP] gagal memperbarui status:', e.message));
+  });
   res.__apiFeature = API_FEATURE_MAP[parsedUrl.pathname] || null;
 
   try {
@@ -9137,7 +9773,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (parsedUrl.pathname === '/api/banggus-ai/admin-settings' && req.method === 'GET') {
       const username = String(parsedUrl.searchParams.get('username') || '').toLowerCase();
-      const token = String(req.headers['x-token'] || '');
+      const token = String(req.headers['x-token'] || parsedUrl.searchParams.get('token') || '');
       const admin = await getUserFromDb(username);
       if (!admin || !admin.isAdmin || !(await validateSessionToken(username, token))) return banggusJson(res,403,{success:false,message:'Khusus admin.'});
       return banggusJson(res,200,{success:true,settings:await getBanggusAiSettings()});
@@ -9317,12 +9953,13 @@ const server = http.createServer(async (req, res) => {
       const start = Date.now();
       let reservation;
       try {
-        reservation = await reserveRestApiLimit(owner.username);
+        if (API_ACTION_PATHS[action]) await checkApiAccess(API_ACTION_PATHS[action], owner.username);
+        reservation = await reserveRestApiLimit(owner.username, req);
         const result = await runBanggussRestAction(action, p.params || {}, owner);
-        return jsonResponse(res, 200, { success:true, status:true, working:true, action, time:Date.now()-start+'ms', response:result, chargedRequest:owner.user.isAdmin?0:10, remainingLimit:userRequestStats(await getUserFromDb(owner.username)) });
+        return jsonResponse(res, 200, { success:true, status:true, creator:'Bangguss', working:true, action, time:Date.now()-start+'ms', response:result, chargedRequest:owner.user.isAdmin?0:10, remainingLimit:userRequestStats(await getUserFromDb(owner.username)) });
       } catch (e) {
         if (reservation && reservation.quotaEntry) { try { await refundRestApiLimit(owner.username, reservation.quotaEntry); } catch (refundErr) { console.error('[REST API TEST] refund gagal:',refundErr.message); } }
-        return jsonResponse(res, e.statusCode || 502, { success:false, status:false, working:false, action, time:Date.now()-start+'ms', error:publicErr(e,'Tes API gagal.'), chargedRequest:0, refunded:!!(reservation && reservation.quotaEntry) });
+        return jsonResponse(res, e.statusCode || 502, { success:false, status:false, creator:'Bangguss', working:false, action, time:Date.now()-start+'ms', error:publicErr(e,'Tes API gagal.'), chargedRequest:0, refunded:!!(reservation && reservation.quotaEntry) });
       }
 
     } else if (parsedUrl.pathname.startsWith('/api/alightmotion/v5/') && req.method === 'GET') {
@@ -9335,12 +9972,89 @@ const server = http.createServer(async (req, res) => {
       const params = { email: parsedUrl.searchParams.get('email') || '', link: parsedUrl.searchParams.get('link') || '' };
       let reservation;
       try {
-        reservation = await reserveRestApiLimit(owner.username);
+        await checkApiAccess(parsedUrl.pathname, owner.username);
+        reservation = await reserveRestApiLimit(owner.username, req);
         const result = await runBanggussRestAction(action, params, owner);
         return jsonResponse(res, 200, { success:true, status:true, creator:'Bangguss', endpoint, response:result, limitCost:owner.user.isAdmin?0:10, message:'Request API berhasil.' });
       } catch (e) {
         if (reservation && reservation.quotaEntry) { try { await refundRestApiLimit(owner.username, reservation.quotaEntry); } catch (refundErr) { console.error('[REST API V5] refund gagal:',refundErr.message); } }
-        return jsonResponse(res, e.statusCode || 502, { success:false, status:false, endpoint, error:publicErr(e,'REST API gagal.'), limitCost:0, refunded:!!(reservation && reservation.quotaEntry) });
+        return jsonResponse(res, e.statusCode || 502, { success:false, status:false, creator:'Bangguss', endpoint, error:publicErr(e,'REST API gagal.'), limitCost:0, refunded:!!(reservation && reservation.quotaEntry) });
+      }
+
+    } else if (KYZZ_TOOLS_BY_PATH.has(parsedUrl.pathname) && KYZZ_TOOLS_BY_PATH.get(parsedUrl.pathname).method === req.method) {
+      // ====== TOOLS: proxy lokal ke kyzznekoo, path & JSON response mengikuti API aslinya ======
+      const ep = KYZZ_TOOLS_BY_PATH.get(parsedUrl.pathname);
+      const key = String(req.headers['x-apikey'] || req.headers['x-api-key'] || parsedUrl.searchParams.get('apikey') || '');
+      const owner = await getRestApiOwner(key);
+      if (!owner) return jsonResponse(res, 401, { success: false, status: false, message: 'API key tidak valid atau belum dibuat. Ambil API key terbaru di menu Profil.' });
+      let params = {};
+      let uploadedImage = null; // { buffer, contentType, filename } bila user mengunggah foto langsung (data URL)
+      let dataUrlRaw = '';
+      if (req.method === 'POST') {
+        try { params = JSON.parse((await readBody(req)) || '{}'); } catch (e) { return jsonResponse(res, 400, { success: false, status: false, message: 'Body JSON tidak valid.' }); }
+        if (params && typeof params === 'object') { delete params.apiKey; delete params.apikey; }
+        const m = typeof params.file === 'string' ? params.file.match(/^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=\s]+)$/i) : null;
+        if (m) {
+          dataUrlRaw = params.file;
+          const ct = m[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : m[1].toLowerCase();
+          const buf = Buffer.from(m[2].replace(/\s+/g, ''), 'base64');
+          if (!buf.length) return jsonResponse(res, 400, { success: false, status: false, message: 'Foto kosong. Pilih file gambar yang valid (JPG / PNG / WEBP).' });
+          if (buf.length > 10 * 1024 * 1024) return jsonResponse(res, 413, { success: false, status: false, message: 'Ukuran foto terlalu besar (maksimal 10 MB).' });
+          const ext = ct === 'image/png' ? 'png' : ct === 'image/webp' ? 'webp' : ct === 'image/gif' ? 'gif' : 'jpg';
+          uploadedImage = { buffer: buf, contentType: ct, filename: 'foto.' + ext };
+          delete params.file;
+        }
+      } else {
+        for (const [k, v] of parsedUrl.searchParams.entries()) if (k !== 'apikey') params[k] = v;
+      }
+      let reservation;
+      try {
+        await checkApiAccess(ep.path, owner.username);
+        reservation = await reserveRestApiLimit(owner.username, req);
+        let r;
+        if (uploadedImage) {
+          const fields = {};
+          Object.keys(params).forEach(k => { if (params[k] !== '' && params[k] != null) fields[k] = params[k]; });
+          if (ep.id === 'imgbb-upscale') fields.upscale = String(params.upscale || '4');
+          let mpResult = null;
+          try {
+            mpResult = r = await kyzzToolsMultipartRequest(ep, uploadedImage.buffer, uploadedImage.contentType, uploadedImage.filename, fields);
+            const mpUp = (r.data && typeof r.data === 'object' && !Array.isArray(r.data)) ? r.data : { status: false, data: r.data };
+            if (!apiIsSuccess(r.httpStatus, mpUp)) throw new Error('Multipart upstream belum berhasil (' + r.httpStatus + ')');
+          } catch (mpErr) {
+            console.error('[TOOLS REST] upload multipart gagal:', mpErr.message);
+            // Cadangan: kirim URL publik gambar (upstream menolak data URL dengan "File wajib diupload")
+            try {
+              const proto = (req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
+              const base = process.env.PUBLIC_URL || (proto + '://' + req.headers.host);
+              params.file = isPrivateOrLocalBase(base)
+                ? await uploadToPublicHost(uploadedImage.buffer, uploadedImage.contentType, uploadedImage.filename)
+                : base.replace(/\/+$/, '') + '/hd-tmp/' + hdTempStore(uploadedImage.buffer, uploadedImage.contentType);
+              if (ep.id === 'imgbb-upscale') params.upscale = fields.upscale;
+              const fallback = await kyzzToolsRequest(ep.method, ep.upstream, null, params);
+              // Bila cadangan juga gagal, tampilkan pesan asli dari upload pertama
+              r = (mpResult && !apiIsSuccess(fallback.httpStatus, fallback.data)) ? mpResult : fallback;
+            } catch (fbErr) {
+              if (!mpResult) throw fbErr;
+              r = mpResult;
+            }
+          }
+        } else {
+          r = await kyzzToolsRequest(ep.method, ep.upstream, ep.method === 'GET' ? params : null, ep.method === 'POST' ? params : null);
+        }
+        // JSON respons upstream diteruskan apa adanya (creator/status/data, dll)
+        const upstream = (r.data && typeof r.data === 'object' && !Array.isArray(r.data)) ? r.data : { status: false, data: r.data };
+        const ok = apiIsSuccess(r.httpStatus, upstream);
+        if (!ok) {
+          if (reservation && reservation.quotaEntry) { try { await refundRestApiLimit(owner.username, reservation.quotaEntry); } catch (refundErr) { console.error('[TOOLS REST] refund gagal:', refundErr.message); } }
+          // creator selalu "Bangguss" (mengikuti respons magic link), menimpa creator bawaan upstream.
+          return jsonResponse(res, (r.httpStatus && r.httpStatus >= 400 && r.httpStatus < 500) ? r.httpStatus : 200, Object.assign({ success: false, status: false, endpoint: ep.path, method: ep.method, limitCost: 0, refunded: true }, upstream, { creator: 'Bangguss' }));
+        }
+        // Field upstream didahulukan, lalu creator ditimpa terakhir agar selalu milik Bangguss.
+        return jsonResponse(res, 200, Object.assign({ success: true, status: true, endpoint: ep.path, method: ep.method, limitCost: owner.user.isAdmin ? 0 : 10 }, upstream, { creator: 'Bangguss' }));
+      } catch (e) {
+        if (reservation && reservation.quotaEntry) { try { await refundRestApiLimit(owner.username, reservation.quotaEntry); } catch (refundErr) { console.error('[TOOLS REST] refund gagal:', refundErr.message); } }
+        return jsonResponse(res, e.statusCode || 502, { success: false, status: false, creator: 'Bangguss', endpoint: ep.path, method: ep.method, error: publicErr(e, 'Tools gagal dijalankan.'), limitCost: 0, refunded: !!(reservation && reservation.quotaEntry) });
       }
 
     } else if (parsedUrl.pathname.startsWith('/api/bangguss-rest/') && req.method !== 'OPTIONS') {
@@ -9353,12 +10067,13 @@ const server = http.createServer(async (req, res) => {
       else for (const [k,v] of parsedUrl.searchParams.entries()) if (k !== 'apikey') params[k] = v;
       let reservation;
       try {
-        reservation = await reserveRestApiLimit(owner.username);
+        if (API_ACTION_PATHS[action]) await checkApiAccess(API_ACTION_PATHS[action], owner.username);
+        reservation = await reserveRestApiLimit(owner.username, req);
         const result = await runBanggussRestAction(action, params, owner);
         return jsonResponse(res, 200, { success:true, status:true, creator:'Bangguss', action, response:result, limitCost:owner.user.isAdmin ? 0 : 10, message:'Request API berhasil.' });
       } catch (e) {
         if (reservation && reservation.quotaEntry) { try { await refundRestApiLimit(owner.username, reservation.quotaEntry); } catch (refundErr) { console.error('[REST API] refund gagal:',refundErr.message); } }
-        return jsonResponse(res, e.statusCode || 502, { success:false, status:false, action, error:publicErr(e,'REST API gagal.'), limitCost:0, refunded:true });
+        return jsonResponse(res, e.statusCode || 502, { success:false, status:false, creator:'Bangguss', action, error:publicErr(e,'REST API gagal.'), limitCost:0, refunded:!!(reservation && reservation.quotaEntry) });
       }
 
     } else if (parsedUrl.pathname === '/api/status') {
@@ -9522,13 +10237,38 @@ const server = http.createServer(async (req, res) => {
       await saveFeatureAccessToDb(settings);
       jsonResponse(res, 200, { success:true, message:'Pengaturan fitur diperbarui.', features:settings });
 
+    } else if (parsedUrl.pathname === '/api/admin/api-access' && req.method === 'GET') {
+      const username = String(parsedUrl.searchParams.get('username') || '').toLowerCase();
+      const token = parsedUrl.searchParams.get('token') || '';
+      if (!(await validateSessionToken(username, token))) return jsonResponse(res, 401, { success:false, message:'Sesi tidak valid.' });
+      const adminObj = await getUserFromDb(username);
+      if (!adminObj || !adminObj.isAdmin) return jsonResponse(res, 403, { success:false, message:'Akses ditolak!' });
+      jsonResponse(res, 200, { success:true, apis: await getApiAccessFromDb() });
+
+    } else if (parsedUrl.pathname === '/api/admin/api-access' && req.method === 'POST') {
+      let p = {};
+      try { p = JSON.parse((await readBody(req)) || '{}'); } catch (e) { return jsonResponse(res, 400, { success:false, message:'Body JSON tidak valid.' }); }
+      const username = String(p.username || '').toLowerCase();
+      if (!(await validateSessionToken(username, p.token || ''))) return jsonResponse(res, 401, { success:false, message:'Sesi tidak valid.' });
+      const adminObj = await getUserFromDb(username);
+      if (!adminObj || !adminObj.isAdmin) return jsonResponse(res, 403, { success:false, message:'Akses ditolak!' });
+      if (!listControllableApiPaths().includes(p.path)) return jsonResponse(res, 400, { success:false, message:'Endpoint tidak dikenal.' });
+      await set(ref(db, 'settings/apiAccess/' + apiAccessKey(p.path)), { vipOnly: !!p.vipOnly });
+      jsonResponse(res, 200, { success:true, message:'Akses API diperbarui.' });
+
     } else if (parsedUrl.pathname === '/api/netflix/stock' && req.method === 'GET') {
       // Stok akun aktif Netflix: boleh dibaca SEMUA user (tanpa perlu admin).
       // Klien memanggil endpoint ini secara berkala sehingga stok yang baru diisi admin langsung tampil.
+      // ?model=v1|v2 memilih kolam stok; default v1.
       const username = String(parsedUrl.searchParams.get('username') || '').toLowerCase();
       const token = parsedUrl.searchParams.get('token') || '';
       if (!username || !(await validateSessionToken(username, token))) return jsonResponse(res, 401, { success:false, message:'Sesi tidak valid.' });
-      const snap = await get(child(ref(db), 'netflixTokens'));
+      const model = resolveNetflixModel(parsedUrl.searchParams.get('model')) || resolveNetflixModel('v1');
+      if (model.key === 'v2') {
+        // Model V2 tidak memakai stok admin: anggap tersedia selama generator bisa dihubungi.
+        return jsonResponse(res, 200, { success:true, model: model.key, modelLabel: model.label, auto:true, available: 1, used: 0, total: 0 });
+      }
+      const snap = await get(child(ref(db), model.poolNode));
       const pool = snap.exists() ? snap.val() : {};
       let used = 0, total = 0;
       Object.values(pool).forEach(v => {
@@ -9537,25 +10277,42 @@ const server = http.createServer(async (req, res) => {
         if (v.used === true) used++;
       });
       // available = angka kumulatif untuk user: tidak turun saat generate, hanya naik saat admin mengisi stok.
-      const available = await getNetflixDisplayStockCount();
-      return jsonResponse(res, 200, { success:true, available, used, total });
+      const available = await getNetflixDisplayStockCount(model.key);
+      return jsonResponse(res, 200, { success:true, model: model.key, modelLabel: model.label, available, used, total });
 
     } else if (parsedUrl.pathname === '/api/netflix/history' && req.method === 'GET') {
       const username = String(parsedUrl.searchParams.get('username') || '').toLowerCase();
       const token = parsedUrl.searchParams.get('token') || '';
       if (!username || !(await validateSessionToken(username, token))) return jsonResponse(res, 401, { success:false, message:'Sesi tidak valid.' });
-      const snap = await get(child(ref(db), 'netflixHistory/' + username));
+      const model = resolveNetflixModel(parsedUrl.searchParams.get('model')) || resolveNetflixModel('v1');
+      const snap = await get(child(ref(db), model.historyRoot + '/' + username));
       const history = snap.exists() ? Object.values(snap.val()).sort((a,b)=>(b.timestamp||0)-(a.timestamp||0)).slice(0,100) : [];
-      return jsonResponse(res, 200, { success:true, history });
+      return jsonResponse(res, 200, { success:true, model: model.key, modelLabel: model.label, history });
 
     } else if (parsedUrl.pathname === '/api/netflix/generate' && req.method === 'POST') {
       let payload; try { payload = JSON.parse(await readBody(req) || '{}'); } catch(e) { return jsonResponse(res,400,{success:false,message:'Format request tidak valid.'}); }
       const username = String(payload.username || '').toLowerCase();
       if (!username || !(await validateSessionToken(username, payload.token || ''))) return jsonResponse(res,401,{success:false,message:'Sesi tidak valid.'});
+      const model = resolveNetflixModel(payload.model) || resolveNetflixModel('v1');
       if (currentServerStatus !== 'online' && !(await isAdminUsername(username))) return jsonResponse(res,503,{success:false,message:'Server offline!'});
       let quota; try { quota = await consumeFeatureQuota(username, 'netflixPremium'); } catch(e) { return jsonResponse(res,e.statusCode || 500,{success:false,message:e.message}); }
       try {
-        const poolRef = ref(db, 'netflixTokens');
+        if (model.key === 'v2') {
+          // Model V2: ambil link otomatis dari layanan generator (tanpa stok admin).
+          let upstream;
+          try { upstream = await fetchNftokenAutoGenerate(); }
+          catch (upErr) {
+            try { await refillQuotaIfNeeded(username, quota.quotaEntry); } catch(e) {}
+            console.error('[NETFLIX V2] upstream error:', upErr && upErr.message);
+            return jsonResponse(res, 502, { success:false, message: publicErr(upErr, 'Generator Netflix Model V2 sedang bermasalah, coba lagi.'), upstreamStatus: upErr && upErr.upstreamStatus });
+          }
+          const historyId = 'nf_v2_' + crypto.randomBytes(12).toString('hex');
+          const entry = { id: historyId, username, link: upstream.link, timestamp: Date.now(), status:'generated', plan:'Premium', reused:false, model:'v2', modelLabel: model.label, modelShort: model.short, upstream:true, expiryHuman: (upstream.raw && upstream.raw.expiryHuman) || null, expiry: (upstream.raw && upstream.raw.expiry) || null, profile: (upstream.raw && upstream.raw.profile) || null };
+          await set(ref(db, model.historyRoot + '/' + username + '/' + historyId), entry);
+          const u=await getUserFromDb(username); const used=u&&u.activatedEmails?u.activatedEmails.length:0; const total=u?Number(u.baseQuota||BASE_QUOTA)+Number(u.bonusQuota||0):quota.totalQuota;
+          return jsonResponse(res,200,{success:true,message:'Link ' + model.label + ' berhasil di-generate otomatis.',model:'v2',modelLabel:model.label,link:entry.link,result:{ plan:'Premium', model:'v2', modelLabel:model.label, link:entry.link, historyId:entry.id, reused:false, expiryHuman:entry.expiryHuman, profile:entry.profile },history:entry,quotaInfo:{usedQuota:used,totalQuota:total,remainingRequests:Math.max(0,(total-used)*10)}});
+        }
+        const poolRef = ref(db, model.poolNode);
         let selectedId = null;
         let fallbackLink = null; // dipakai bila stok habis: berikan link yang sama (link terakhir yang dibagikan)
         const tx = await runTransaction(poolRef, current => {
@@ -9590,11 +10347,11 @@ const server = http.createServer(async (req, res) => {
           try { await refillQuotaIfNeeded(username, quota.quotaEntry); } catch(e) {}
           return jsonResponse(res, 409, { success:false, message:'Stok token Netflix sedang kosong. Limit request dikembalikan.' });
         }
-        const historyId = 'nf_' + crypto.randomBytes(12).toString('hex');
-        const entry = { id:historyId, username, link:String(assigned.link), timestamp:Date.now(), status:'generated', plan:'Premium', reused: reused };
-        await set(ref(db, 'netflixHistory/' + username + '/' + historyId), entry);
+        const historyId = 'nf_' + model.key + '_' + crypto.randomBytes(12).toString('hex');
+        const entry = { id:historyId, username, link:String(assigned.link), timestamp:Date.now(), status:'generated', plan:'Premium', reused: reused, model: model.key, modelLabel: model.label, modelShort: model.short };
+        await set(ref(db, model.historyRoot + '/' + username + '/' + historyId), entry);
         const u=await getUserFromDb(username); const used=u&&u.activatedEmails?u.activatedEmails.length:0; const total=u?Number(u.baseQuota||BASE_QUOTA)+Number(u.bonusQuota||0):quota.totalQuota;
-        return jsonResponse(res,200,{success:true,message:'Link Netflix Premium berhasil diberikan.',link:entry.link,result:{ plan:'Premium', link:entry.link, historyId:entry.id, reused:!!reused },history:entry,quotaInfo:{usedQuota:used,totalQuota:total,remainingRequests:Math.max(0,(total-used)*10)}});
+        return jsonResponse(res,200,{success:true,message:'Link ' + model.label + ' berhasil diberikan.',model:model.key,modelLabel:model.label,link:entry.link,result:{ plan:'Premium', model:model.key, modelLabel:model.label, link:entry.link, historyId:entry.id, reused:!!reused },history:entry,quotaInfo:{usedQuota:used,totalQuota:total,remainingRequests:Math.max(0,(total-used)*10)}});
       } catch(e) {
         try { await refillQuotaIfNeeded(username, quota.quotaEntry); } catch(ignore) {}
         console.error('[NETFLIX] generate error:',e && e.message);
@@ -9605,15 +10362,17 @@ const server = http.createServer(async (req, res) => {
       const username=String(parsedUrl.searchParams.get('username')||'').toLowerCase(), token=parsedUrl.searchParams.get('token')||'';
       if (!(await validateSessionToken(username,token))) return jsonResponse(res,401,{success:false,message:'Sesi tidak valid.'});
       const admin=await getUserFromDb(username); if (!admin || !admin.isAdmin) return jsonResponse(res,403,{success:false,message:'Akses ditolak!'});
-      const snap=await get(child(ref(db),'netflixTokens')); const pool=snap.exists()?snap.val():{}; const tokens=Object.entries(pool).map(([id,v])=>({id,link:v.link,used:!!v.used,usedBy:v.usedBy||null,usedAt:v.usedAt||null,validFormat:isValidStoredTokenLink(v.link)}));
+      const model=resolveNetflixModel(parsedUrl.searchParams.get('model'))||resolveNetflixModel('v1');
+      const snap=await get(child(ref(db),model.poolNode)); const pool=snap.exists()?snap.val():{}; const tokens=Object.entries(pool).map(([id,v])=>({id,link:v.link,used:!!v.used,usedBy:v.usedBy||null,usedAt:v.usedAt||null,validFormat:isValidStoredTokenLink(v.link)}));
       const invalidFormatCount = tokens.filter(x=>!x.validFormat).length;
-      return jsonResponse(res,200,{success:true,total:tokens.length,available:tokens.filter(x=>!x.used && x.validFormat).length,used:tokens.filter(x=>x.used).length,invalidFormat:invalidFormatCount,tokens:tokens.sort((a,b)=>Number(a.used)-Number(b.used))});
+      return jsonResponse(res,200,{success:true,model:model.key,modelLabel:model.label,total:tokens.length,available:tokens.filter(x=>!x.used && x.validFormat).length,used:tokens.filter(x=>x.used).length,invalidFormat:invalidFormatCount,tokens:tokens.sort((a,b)=>Number(a.used)-Number(b.used))});
 
     } else if (parsedUrl.pathname === '/api/admin/netflix/tokens' && req.method === 'POST') {
       let p; try { p=JSON.parse(await readBody(req)||'{}'); } catch(e) { return jsonResponse(res,400,{success:false,message:'Format request tidak valid.'}); }
       const username=String(p.username||'').toLowerCase();
       if (!(await validateSessionToken(username,p.token||''))) return jsonResponse(res,401,{success:false,message:'Sesi tidak valid.'});
       const admin=await getUserFromDb(username); if (!admin || !admin.isAdmin) return jsonResponse(res,403,{success:false,message:'Akses ditolak!'});
+      const model=resolveNetflixModel(p.model)||resolveNetflixModel('v1');
       const links=Array.isArray(p.links)?p.links:[]; if (!links.length || links.length>5000) return jsonResponse(res,400,{success:false,message:'Masukkan 1 sampai 5.000 link per batch.'});
       const clean=[]; const rejected=[]; let recognizedNetflixCount=0;
       links.forEach((raw,idx)=>{
@@ -9623,12 +10382,12 @@ const server = http.createServer(async (req, res) => {
         clean.push(parsed.link);
       });
       if (!clean.length) return jsonResponse(res,400,{success:false,message:'Tidak ada link HTTPS yang valid.',rejected});
-      const poolRef=ref(db,'netflixTokens'); const tx=await runTransaction(poolRef,current=>{ const pool=current&&typeof current==='object'?current:{}; clean.forEach(link=>{ const id='nf_'+crypto.randomBytes(12).toString('hex'); pool[id]={link,used:false,addedBy:username,addedAt:Date.now()}; }); return pool; },{applyLocally:false});
+      const poolRef=ref(db,model.poolNode); const tx=await runTransaction(poolRef,current=>{ const pool=current&&typeof current==='object'?current:{}; clean.forEach(link=>{ const id='nf_'+model.key+'_'+crypto.randomBytes(12).toString('hex'); pool[id]={link,used:false,addedBy:username,addedAt:Date.now(),model:model.key}; }); return pool; },{applyLocally:false});
       if (!tx.committed) return jsonResponse(res,500,{success:false,message:'Gagal menyimpan stok token.'});
       // Angka stok yang dilihat user naik sebanyak link yang valid diterima; tidak pernah diturunkan saat generate.
-      await bumpNetflixDisplayStock(clean.length);
-      const msg = clean.length+' link token berhasil ditambahkan ke stok'+(recognizedNetflixCount?' ('+recognizedNetflixCount+' dikenali sebagai link token Netflix resmi)':'')+'.'+(rejected.length?' '+rejected.length+' baris ditolak.':'');
-      return jsonResponse(res,200,{success:true,message:msg,added:clean.length,recognizedNetflix:recognizedNetflixCount,rejected});
+      await bumpNetflixDisplayStock(model.key, clean.length);
+      const msg = clean.length+' link token berhasil ditambahkan ke stok '+model.short+(recognizedNetflixCount?' ('+recognizedNetflixCount+' dikenali sebagai link token Netflix resmi)':'')+'.'+(rejected.length?' '+rejected.length+' baris ditolak.':'');
+      return jsonResponse(res,200,{success:true,message:msg,model:model.key,modelLabel:model.label,added:clean.length,recognizedNetflix:recognizedNetflixCount,rejected});
 
     } else if (parsedUrl.pathname === '/api/capcut-pro' && req.method === 'GET') {
       const username = String(parsedUrl.searchParams.get('username') || '').toLowerCase();
