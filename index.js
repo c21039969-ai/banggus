@@ -4255,14 +4255,6 @@ const htmlTemplate = `<!DOCTYPE html>
         <div class="section-head" style="margin:0;">Bangguss REST API</div>
         <button onclick="switchView('generator')" class="btn btn-ghost btn-xs">← Kembali</button>
       </div>
-      <div style="font-size:11px;color:var(--text-2);line-height:1.6;">Kelola API key, jalankan pengujian endpoint, dan salin contoh cURL. Setiap pengujian atau pemanggilan yang berhasil menggunakan 10 limit request dari akun pemilik API key. Jika gagal, limit dikembalikan.</div>
-      <div style="border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:9px;">
-        <div class="section-head" style="margin:0;">API KEY</div>
-        <input id="rest-api-name" class="inp" maxlength="24" placeholder="Nama API key (khusus VIP, opsional)">
-        <button onclick="createBanggussRestKey(this)" class="btn btn-ok">Buat / Ganti API Key</button>
-        <div id="rest-api-key-output" class="hide" style="padding:9px;border:1px solid var(--line);border-radius:9px;overflow-wrap:anywhere;"><div style="font-size:10px;color:var(--text-2);margin-bottom:5px;">API KEY</div><code id="rest-api-key-value" style="font-size:11px;"></code><button onclick="copyBanggussRestKey()" class="btn btn-ghost btn-xs" style="margin-top:7px;">Salin API Key</button></div>
-        <div id="rest-api-key-state" style="font-size:10.5px;color:var(--text-2);">Memuat status API key...</div>
-      </div>
       <div class="section-head" style="margin:0;">Daftar Endpoint</div>
       <div class="rest-endpoint" style="border:1px solid var(--line);border-radius:12px;overflow:hidden;">
         <button type="button" onclick="toggleRestEndpoint('magiclink')" style="width:100%;display:flex;align-items:center;gap:12px;padding:14px;background:transparent;border:0;text-align:left;color:inherit;">
@@ -4285,7 +4277,6 @@ const htmlTemplate = `<!DOCTYPE html>
           <pre id="rest-result-verifikasi" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;background:var(--bg-1);padding:10px;border-radius:8px;font-size:10px;">Response akan tampil di sini.</pre>
         </div>
       </div>
-      <div style="font-size:10.5px;color:var(--text-2);line-height:1.6;">Catatan: magiclink benar-benar mengirim email. Execute menggunakan API key akun Anda dan memotong 10 limit request jika berhasil; jika gagal limit dikembalikan. Endpoint juga dapat dipanggil dari aplikasi eksternal menggunakan header <code>X-apikey</code>.</div>
     </div>
 
     <div id="section-profile" class="hide card" style="display:flex; flex-direction:column; gap:14px;">
@@ -4316,16 +4307,12 @@ const htmlTemplate = `<!DOCTYPE html>
       <div class="divider"></div>
 
 
-      <div id="profile-apikey-card" class="referral-card">
-        <div class="section-head" style="margin-bottom:6px;">API Key</div>
-        <div style="font-size:10.5px; color:var(--text-2); line-height:1.6; margin-bottom:9px;">Semua fitur memakai API key akun ini. Key dibuat dan dipasang otomatis oleh sistem, jadi kamu tidak perlu memasukkannya lagi. Jangan bagikan key ini ke orang lain.</div>
-        <div id="profile-apikey-value" class="link-line" onclick="copyProfileApiKey()" title="Ketuk untuk menyalin">Memuat...</div>
-        <div style="display:flex; gap:7px; margin-top:8px; flex-wrap:wrap;">
-          <button id="profile-apikey-toggle" onclick="toggleProfileApiKey()" class="btn btn-ghost btn-xs">Tampilkan</button>
-          <button onclick="copyProfileApiKey()" class="btn btn-ghost btn-xs">Salin</button>
-          <button onclick="regenerateProfileApiKey(this)" class="btn btn-xs">Buat Ulang</button>
-        </div>
-        <div style="font-size:10px; color:var(--text-2); line-height:1.6; margin-top:8px;">Membuat ulang key akan membatalkan key lama. Perangkat ini langsung memakai key baru; aplikasi eksternal harus diperbarui.</div>
+      <div id="profile-apikey-card" style="border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:9px;">
+        <div class="section-head" style="margin:0;">API KEY</div>
+        <input id="rest-api-name" class="inp" maxlength="24" placeholder="Nama API key (khusus VIP, opsional)">
+        <button onclick="createBanggussRestKey(this)" class="btn btn-ok">Buat / Ganti API Key</button>
+        <div id="rest-api-key-output" class="hide" style="padding:9px;border:1px solid var(--line);border-radius:9px;overflow-wrap:anywhere;"><div style="font-size:10px;color:var(--text-2);margin-bottom:5px;">API KEY</div><code id="rest-api-key-value" style="font-size:11px;"></code><button onclick="copyBanggussRestKey()" class="btn btn-ghost btn-xs" style="margin-top:7px;">Salin API Key</button></div>
+        <div id="rest-api-key-state" style="font-size:10.5px;color:var(--text-2);">Memuat status API key...</div>
       </div>
 
       <div id="profile-referral-card" class="referral-card">
@@ -5408,8 +5395,8 @@ function switchView(viewName) {
     document.getElementById('section-vipshop').classList.remove('hide');
     loadVipShopItems(); loadUserTransactions();
   }
-  else if (viewName === 'restApi') { document.getElementById('section-restApi').classList.remove('hide'); loadBanggussRestKeyState(); }
-  else if (viewName === 'profile') { document.getElementById('section-profile').classList.remove('hide'); loadVerifiedEmails(); loadProfileApiKey(); }
+  else if (viewName === 'restApi') { document.getElementById('section-restApi').classList.remove('hide'); }
+  else if (viewName === 'profile') { document.getElementById('section-profile').classList.remove('hide'); loadVerifiedEmails(); loadBanggussRestKeyState(); }
   else if (viewName === 'announcement') { document.getElementById('section-announcement').classList.remove('hide'); loadUserAnnouncements(); }
   else if (viewName === 'contact') { document.getElementById('section-contact').classList.remove('hide'); }
   else if (viewName === 'request') { document.getElementById('section-request').classList.remove('hide'); loadUserFeatureRequests(); }
@@ -5934,31 +5921,16 @@ function featureUrlSync(viewName) {
 
 // ====== API KEY DI PROFIL ======
 let profileApiKey = '';
-let profileApiKeyVisible = false;
+function currentApiKey() { return profileApiKey || localStorage.getItem('apiKey') || ''; }
 function setClientApiKey(k) {
   profileApiKey = String(k || '');
   try { if (profileApiKey) localStorage.setItem('apiKey', profileApiKey); else localStorage.removeItem('apiKey'); } catch (e) {}
   renderProfileApiKey();
 }
-function maskApiKey(k) {
-  k = String(k || '');
-  if (k.length <= 12) return k ? '••••••••' : '-';
-  return k.slice(0, 8) + '••••••••••••••••••••••••' + k.slice(-4);
-}
 function renderProfileApiKey() {
-  var v = document.getElementById('profile-apikey-value');
-  var t = document.getElementById('profile-apikey-toggle');
-  if (v) v.textContent = profileApiKey ? (profileApiKeyVisible ? profileApiKey : maskApiKey(profileApiKey)) : 'Memuat...';
-  if (t) t.textContent = profileApiKeyVisible ? 'Sembunyikan' : 'Tampilkan';
-  // sinkron dengan kartu REST API agar Execute / cURL selalu memakai key terbaru
   var rv = document.getElementById('rest-api-key-value');
   var ro = document.getElementById('rest-api-key-output');
   if (rv && profileApiKey) { rv.textContent = profileApiKey; if (ro) ro.classList.remove('hide'); }
-}
-function toggleProfileApiKey() { profileApiKeyVisible = !profileApiKeyVisible; renderProfileApiKey(); }
-function copyProfileApiKey() {
-  if (!profileApiKey) return showToast('API key belum siap.', 'error');
-  if (navigator.clipboard) navigator.clipboard.writeText(profileApiKey).then(function(){ showToast('API key disalin.', 'success'); }).catch(function(){ showToast('Gagal menyalin API key.', 'error'); });
 }
 async function loadProfileApiKey() {
   if (!loggedInUsername) return;
@@ -5967,19 +5939,6 @@ async function loadProfileApiKey() {
   if (stored) { setClientApiKey(stored); return; }
   await window.fetchOwnApiKey();
   renderProfileApiKey();
-}
-async function regenerateProfileApiKey(btn) {
-  if (!confirm('Buat ulang API key? Key lama akan langsung tidak berlaku.')) return;
-  if (btn) btn.disabled = true;
-  try {
-    var r = await fetch('/api/bangguss-rest/key', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ username: loggedInUsername, token: localStorage.getItem('authToken') || '' }) });
-    var d = await r.json();
-    if (!d.success) throw new Error(d.message || 'Gagal membuat ulang API key.');
-    profileApiKeyVisible = true;
-    setClientApiKey(d.apiKey);
-    showToast('API key baru aktif dan sudah dipasang otomatis.', 'success');
-  } catch (e) { showToast(e.message || 'Gagal membuat ulang API key.', 'error'); }
-  finally { if (btn) btn.disabled = false; }
 }
 
 async function loadBanggussRestKeyState() {
@@ -5991,6 +5950,7 @@ async function loadBanggussRestKeyState() {
   } catch(e) { box.textContent='Gagal memuat status API key.'; }
 }
 async function createBanggussRestKey(btn) {
+  if(currentApiKey() && !confirm('Ganti API key? Key lama akan langsung tidak berlaku.')) return;
   btn=btn || null; if(btn) btn.disabled=true;
   try {
     var r=await fetch('/api/bangguss-rest/key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:loggedInUsername,token:localStorage.getItem('authToken')||'',name:(document.getElementById('rest-api-name')||{}).value||''})});
@@ -6010,7 +5970,7 @@ function copyBanggussRestKey() {
 function toggleRestEndpoint(id) { var p=document.getElementById('rest-panel-'+id); if(p)p.classList.toggle('hide'); }
 function restApiBaseUrl() { return location.origin; }
 function buildRestCurl(which) {
-  var key=(document.getElementById('rest-api-key-value')||{}).textContent||'API_KEY_ANDA';
+  var key=currentApiKey()||'API_KEY_ANDA';
   var ua='Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36';
   var email=which==='magiclink'?(document.getElementById('rest-test-email').value||'email@contoh.com'):(document.getElementById('rest-verify-email').value||'email@contoh.com');
   var link=(document.getElementById('rest-verify-link')||{}).value||'https://magic-link-anda';
@@ -6026,8 +5986,8 @@ function buildRestCurl(which) {
 function copyRestCurl(which) { var c=buildRestCurl(which); if(navigator.clipboard)navigator.clipboard.writeText(c).then(()=>showToast('cURL berhasil disalin.','success')).catch(()=>showToast('Gagal menyalin cURL.','error')); }
 async function testBanggussRestApi(action) {
   var which=action==='verify-link'?'verifikasi':'magiclink'; var out=document.getElementById('rest-result-'+which); if(!out)return;
-  var key=(document.getElementById('rest-api-key-value')||{}).textContent||'';
-  if(!key){out.textContent='Buat API key terlebih dahulu.';return;}
+  var key=currentApiKey();
+  if(!key){out.textContent='API key belum siap. Buka menu Profil.';return;}
   var email=(document.getElementById(action==='verify-link'?'rest-verify-email':'rest-test-email')||{}).value||'';
   var params={email:email}; if(action==='verify-link')params.link=(document.getElementById('rest-verify-link')||{}).value||'';
   out.textContent='Sedang menjalankan endpoint...';
@@ -6605,7 +6565,6 @@ async function handleAuthAction() {
 
 function applySession(data) {
   loggedInUsername = data.username;
-  profileApiKeyVisible = false;
   if (data.apiKey) setClientApiKey(data.apiKey); else { profileApiKey = ''; loadProfileApiKey(); }
   isAdminUser = data.isAdmin;
   const aiAdminNav = document.getElementById('nav-banggus-ai-admin');
