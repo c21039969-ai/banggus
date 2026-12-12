@@ -2704,6 +2704,7 @@ function userRequestStats(userObj) {
 // Setiap fitur punya alamat halaman sendiri (contoh: /hd-foto, /chat-global) yang langsung membuka fitur tersebut.
 // Daftar lengkap fitur beserta endpoint API-nya bisa dilihat di GET /api/features dan GET /api/features/:id
 const FEATURE_ROUTES = [
+  { id: 'restApi', name: 'Bangguss REST API', path: '/rest-api', aliases: ['/banggus-rest-api'], api: ['/api/alightmotion/v5/magiclink', '/api/alightmotion/v5/verifikasi'] },
   { id: 'generator', name: 'Alight Motion Premium', path: '/alight-motion', aliases: ['/generator', '/alight', '/am'],
     api: ['/api/verif', '/api/magiclink', '/api/status', '/api/video', '/api/redeem', '/api/redeems/active', '/api/redeems/claimed'] },
   { id: 'hdfoto', name: 'HD Foto', path: '/hd-foto', aliases: ['/hdfoto', '/hd'],
@@ -2753,7 +2754,7 @@ function findFeatureByPath(p) {
   return id ? FEATURE_ROUTES.find(f => f.id === id) : null;
 }
 function featureToJson(f) {
-  return { id: f.id, name: f.name, page: f.path, aliases: f.aliases || [], adminOnly: !!f.adminOnly, api: f.api };
+  return { id: f.id, name: f.name, page: f.path, aliases: f.aliases || [], adminOnly: !!f.adminOnly, api: f.api, requiresApiKey: (f.api || []).some(function (a) { return API_KEY_PROTECTED_SET.has(a); }) };
 }
 
 // ==========================================
@@ -2856,6 +2857,26 @@ function sendHtmlPage(req, res) {
   res.writeHead(200, headers);
   res.end(htmlTemplate);
 }
+
+// ==========================================
+// API KEY WAJIB UNTUK SEMUA FITUR
+// ==========================================
+// Semua endpoint fitur di bawah ini hanya bisa dipakai bila request membawa API key akun yang sah
+// (header X-API-Key / X-apikey, atau parameter ?apikey=). API key dibuat OTOMATIS saat user daftar / login
+// dan dipasang OTOMATIS oleh frontend, jadi user tidak perlu memasukkannya. Key dilihat & dibuat ulang di menu Profil.
+// Daftar ini juga dikirim ke frontend (satu sumber kebenaran).
+const API_KEY_PROTECTED_PATHS = [
+  '/api/magiclink', '/api/verif',                                              // Alight Motion
+  '/api/hd/check-quota', '/api/hd/upscale',                                    // HD Foto
+  '/api/capcut-pro',                                                           // CapCut Pro
+  '/api/instagram', '/api/instagram-likes', '/api/instagram/daily',            // Suntik Sosmed
+  '/api/channel-vote',                                                         // Vote Saluran
+  '/api/whatsapp-react', '/api/whatsapp-react/daily',
+  '/api/whatsapp-channel-check', '/api/whatsapp-proxy-check',                  // React WhatsApp
+  '/api/netflix/generate', '/api/netflix/stock', '/api/netflix/history',       // Netflix Premium
+  '/api/banggus-ai/chat', '/api/banggus-ai/settings'                           // Banggus AI
+];
+const API_KEY_PROTECTED_SET = new Set(API_KEY_PROTECTED_PATHS);
 
 // ==========================================
 // HTML TEMPLATE
@@ -3882,6 +3903,7 @@ const htmlTemplate = `<!DOCTYPE html>
       </button>
     </div>
     <div class="nav-section-label">Fitur</div>
+    <button onclick="switchView('restApi')" data-nav="restApi" class="nav-link"><span style="font-size:16px;">⌘</span> REST API <span class="badge badge-info" style="margin-left:auto;font-size:9px;padding:1px 6px;">API</span></button>
     <button onclick="switchView('generator')" data-nav="generator" class="nav-link active"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>Alight Motion</button>
     <button onclick="switchView('hdfoto')" data-nav="hdfoto" class="nav-link hd-nav"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>HD Foto<span class="badge badge-ok" style="margin-left:auto; font-size:9px; padding:1px 6px;">NEW</span></button>
     <button onclick="switchView('capcutpro')" data-nav="capcutpro" class="nav-link"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5l4 14M12 5l4 14"/></svg>CapCut Pro<span id="capcut-nav-badge" class="badge badge-ok" style="margin-left:auto; font-size:9px; padding:1px 6px;">PRO</span></button>
@@ -4228,6 +4250,44 @@ const htmlTemplate = `<!DOCTYPE html>
       </div>
     </div>
 
+    <div id="section-restApi" class="hide card" style="display:flex;flex-direction:column;gap:14px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;padding-bottom:10px;border-bottom:1px solid var(--line);">
+        <div class="section-head" style="margin:0;">Bangguss REST API</div>
+        <button onclick="switchView('generator')" class="btn btn-ghost btn-xs">← Kembali</button>
+      </div>
+      <div style="font-size:11px;color:var(--text-2);line-height:1.6;">Kelola API key, jalankan pengujian endpoint, dan salin contoh cURL. Setiap pengujian atau pemanggilan yang berhasil menggunakan 10 limit request dari akun pemilik API key. Jika gagal, limit dikembalikan.</div>
+      <div style="border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:9px;">
+        <div class="section-head" style="margin:0;">API KEY</div>
+        <input id="rest-api-name" class="inp" maxlength="24" placeholder="Nama API key (khusus VIP, opsional)">
+        <button onclick="createBanggussRestKey(this)" class="btn btn-ok">Buat / Ganti API Key</button>
+        <div id="rest-api-key-output" class="hide" style="padding:9px;border:1px solid var(--line);border-radius:9px;overflow-wrap:anywhere;"><div style="font-size:10px;color:var(--text-2);margin-bottom:5px;">API KEY</div><code id="rest-api-key-value" style="font-size:11px;"></code><button onclick="copyBanggussRestKey()" class="btn btn-ghost btn-xs" style="margin-top:7px;">Salin API Key</button></div>
+        <div id="rest-api-key-state" style="font-size:10.5px;color:var(--text-2);">Memuat status API key...</div>
+      </div>
+      <div class="section-head" style="margin:0;">Daftar Endpoint</div>
+      <div class="rest-endpoint" style="border:1px solid var(--line);border-radius:12px;overflow:hidden;">
+        <button type="button" onclick="toggleRestEndpoint('magiclink')" style="width:100%;display:flex;align-items:center;gap:12px;padding:14px;background:transparent;border:0;text-align:left;color:inherit;">
+          <span style="background:#08a8df;color:white;padding:7px 12px;border-radius:5px;font-size:11px;font-weight:800;">GET</span><span style="flex:1;min-width:0;"><b style="font-family:monospace;font-size:12px;overflow-wrap:anywhere;">/api/alightmotion/v5/magiclink</b><span style="display:block;color:var(--text-2);font-size:11px;margin-top:4px;">Alight Motion V5 Magiclink</span></span><span id="rest-chevron-magiclink">⌄</span>
+        </button>
+        <div id="rest-panel-magiclink" class="hide" style="padding:12px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px;">
+          <label style="font-size:11px;font-weight:700;">Email <span style="color:var(--err)">*</span></label><input id="rest-test-email" type="email" class="inp" placeholder="Email Alight Motion.">
+          <div style="display:flex;gap:8px;align-items:stretch;"><button onclick="testBanggussRestApi('send-link')" class="btn" style="flex:1;background:#cbb8ff;color:#21133f;border:1px solid #9670d9;">▶ EXECUTE</button><button onclick="copyRestCurl('magiclink')" class="btn btn-ghost" title="Salin cURL">▢</button></div>
+          <pre id="rest-result-magiclink" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;background:var(--bg-1);padding:10px;border-radius:8px;font-size:10px;">Response akan tampil di sini.</pre>
+        </div>
+      </div>
+      <div class="rest-endpoint" style="border:1px solid var(--line);border-radius:12px;overflow:hidden;">
+        <button type="button" onclick="toggleRestEndpoint('verifikasi')" style="width:100%;display:flex;align-items:center;gap:12px;padding:14px;background:transparent;border:0;text-align:left;color:inherit;">
+          <span style="background:#08a8df;color:white;padding:7px 12px;border-radius:5px;font-size:11px;font-weight:800;">GET</span><span style="flex:1;min-width:0;"><b style="font-family:monospace;font-size:12px;overflow-wrap:anywhere;">/api/alightmotion/v5/verifikasi</b><span style="display:block;color:var(--text-2);font-size:11px;margin-top:4px;">Alight Motion V5 Verifikasi Magiclink</span></span><span id="rest-chevron-verifikasi">⌄</span>
+        </button>
+        <div id="rest-panel-verifikasi" class="hide" style="padding:12px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px;">
+          <label style="font-size:11px;font-weight:700;">Email <span style="color:var(--err)">*</span></label><input id="rest-verify-email" type="email" class="inp" placeholder="Email Alight Motion.">
+          <label style="font-size:11px;font-weight:700;">Magic Link <span style="color:var(--err)">*</span></label><input id="rest-verify-link" class="inp" placeholder="Tempel magic link di sini.">
+          <div style="display:flex;gap:8px;align-items:stretch;"><button onclick="testBanggussRestApi('verify-link')" class="btn" style="flex:1;background:#cbb8ff;color:#21133f;border:1px solid #9670d9;">▶ EXECUTE</button><button onclick="copyRestCurl('verifikasi')" class="btn btn-ghost" title="Salin cURL">▢</button></div>
+          <pre id="rest-result-verifikasi" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;background:var(--bg-1);padding:10px;border-radius:8px;font-size:10px;">Response akan tampil di sini.</pre>
+        </div>
+      </div>
+      <div style="font-size:10.5px;color:var(--text-2);line-height:1.6;">Catatan: magiclink benar-benar mengirim email. Execute menggunakan API key akun Anda dan memotong 10 limit request jika berhasil; jika gagal limit dikembalikan. Endpoint juga dapat dipanggil dari aplikasi eksternal menggunakan header <code>X-apikey</code>.</div>
+    </div>
+
     <div id="section-profile" class="hide card" style="display:flex; flex-direction:column; gap:14px;">
       <div style="display:flex; align-items:center; justify-content:space-between; padding-bottom:10px; border-bottom:1px solid var(--line);">
         <div class="section-head" style="margin:0;">Profil Akun</div>
@@ -4252,6 +4312,22 @@ const htmlTemplate = `<!DOCTYPE html>
           <div class="stat"><div><div class="stat-label">Limit Request</div><div id="profile-quota" class="mono" style="font-size:12px; font-weight:700; color:var(--info); margin-top:2px;">0</div></div></div>
         </div>
       </div>
+
+      <div class="divider"></div>
+
+
+      <div id="profile-apikey-card" class="referral-card">
+        <div class="section-head" style="margin-bottom:6px;">API Key</div>
+        <div style="font-size:10.5px; color:var(--text-2); line-height:1.6; margin-bottom:9px;">Semua fitur memakai API key akun ini. Key dibuat dan dipasang otomatis oleh sistem, jadi kamu tidak perlu memasukkannya lagi. Jangan bagikan key ini ke orang lain.</div>
+        <div id="profile-apikey-value" class="link-line" onclick="copyProfileApiKey()" title="Ketuk untuk menyalin">Memuat...</div>
+        <div style="display:flex; gap:7px; margin-top:8px; flex-wrap:wrap;">
+          <button id="profile-apikey-toggle" onclick="toggleProfileApiKey()" class="btn btn-ghost btn-xs">Tampilkan</button>
+          <button onclick="copyProfileApiKey()" class="btn btn-ghost btn-xs">Salin</button>
+          <button onclick="regenerateProfileApiKey(this)" class="btn btn-xs">Buat Ulang</button>
+        </div>
+        <div style="font-size:10px; color:var(--text-2); line-height:1.6; margin-top:8px;">Membuat ulang key akan membatalkan key lama. Perangkat ini langsung memakai key baru; aplikasi eksternal harus diperbarui.</div>
+      </div>
+
       <div id="profile-referral-card" class="referral-card">
         <div class="section-head" style="margin-bottom:6px;">Referral</div>
         <div id="referral-code-view" style="display:flex; gap:7px; align-items:center;">
@@ -4719,6 +4795,67 @@ const htmlTemplate = `<!DOCTYPE html>
       }
     } catch(e) {}
     return origFetch(input, init);
+  };
+})();
+// ====== API KEY OTOMATIS (client) ======
+// Semua fitur wajib API key. Key dibuat otomatis oleh server (saat daftar / login), disimpan di perangkat,
+// lalu DIPASANG OTOMATIS ke setiap request fitur. User tidak perlu memasukkan apa pun.
+// Jika key hilang / basi (mis. dibuat ulang di perangkat lain), key terbaru diambil otomatis lalu request diulang sekali.
+(function(){
+  if (window.__apiKeyFetchPatched) return;
+  window.__apiKeyFetchPatched = true;
+  const origFetch = window.fetch.bind(window);
+  const PROTECTED = ${JSON.stringify(API_KEY_PROTECTED_PATHS)};
+  function pathOf(input) {
+    try {
+      const url = typeof input === 'string' ? input : ((input && (input.url || input.href)) || '');
+      const u = new URL(url, location.origin);
+      return u.origin === location.origin ? u.pathname : '';
+    } catch (e) { return ''; }
+  }
+  function withKey(input, init, key) {
+    const out = Object.assign({}, init || {});
+    const h = new Headers(out.headers || (typeof input !== 'string' && input && input.headers) || {});
+    h.set('X-API-Key', key);
+    out.headers = h;
+    return out;
+  }
+  let pending = null;
+  function fetchOwnApiKey() {
+    if (pending) return pending;
+    pending = (async function() {
+      try {
+        const user = localStorage.getItem('savedUsername') || '';
+        const tok = localStorage.getItem('authToken') || '';
+        if (!user || !tok) return '';
+        const r = await origFetch('/api/bangguss-rest/key?username=' + encodeURIComponent(user) + '&token=' + encodeURIComponent(tok));
+        const d = await r.json();
+        if (d && d.success && d.apiKey) {
+          if (typeof setClientApiKey === 'function') setClientApiKey(d.apiKey);
+          else localStorage.setItem('apiKey', d.apiKey);
+          return d.apiKey;
+        }
+      } catch (e) {}
+      return '';
+    })().finally(function() { pending = null; });
+    return pending;
+  }
+  window.fetchOwnApiKey = fetchOwnApiKey;
+  window.fetch = async function(input, init) {
+    const p = pathOf(input);
+    if (!p || PROTECTED.indexOf(p) === -1) return origFetch(input, init);
+    let key = localStorage.getItem('apiKey') || '';
+    if (!key) key = await fetchOwnApiKey();
+    const first = await origFetch(input, key ? withKey(input, init, key) : init);
+    if ((first.status === 401 || first.status === 403) && typeof input === 'string') {
+      let code = '';
+      try { const d = JSON.parse(await first.clone().text()); code = String((d && d.code) || ''); } catch (e) {}
+      if (code.indexOf('API_KEY_') === 0) {
+        const fresh = await fetchOwnApiKey();
+        if (fresh && fresh !== key) return origFetch(input, withKey(input, init, fresh));
+      }
+    }
+    return first;
   };
 })();
 const BASE_QUOTA = 2;
@@ -5257,7 +5394,7 @@ function switchView(viewName) {
   document.body.classList.toggle('chat-wide', viewName === 'chat');
   document.querySelectorAll('[data-nav]').forEach(el => { el.classList.toggle('active', el.dataset.nav === viewName); });
   { const dr = document.getElementById('nav-drawer'); if (dr && dr.classList.contains('open')) toggleMenu(); }
-  ['terminal-view','section-profile','section-announcement','section-chat','section-admin','section-request','section-vipshop','section-hdfoto','section-orders','section-contact','section-analytics','section-capcutpro','section-instagramLikes','section-channelVote','section-whatsappReact','section-netflixPremium'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.add('hide'); });
+  ['terminal-view','section-profile','section-announcement','section-chat','section-admin','section-request','section-vipshop','section-hdfoto','section-orders','section-contact','section-analytics','section-capcutpro','section-instagramLikes','section-channelVote','section-whatsappReact','section-netflixPremium','section-restApi'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.add('hide'); });
   stopNetflixStockPolling();
   if (viewName === 'generator') document.getElementById('terminal-view').classList.remove('hide');
   else if (viewName === 'orders') { document.getElementById('section-orders').classList.remove('hide'); loadMyOrders(); }
@@ -5271,7 +5408,8 @@ function switchView(viewName) {
     document.getElementById('section-vipshop').classList.remove('hide');
     loadVipShopItems(); loadUserTransactions();
   }
-  else if (viewName === 'profile') { document.getElementById('section-profile').classList.remove('hide'); loadVerifiedEmails(); }
+  else if (viewName === 'restApi') { document.getElementById('section-restApi').classList.remove('hide'); loadBanggussRestKeyState(); }
+  else if (viewName === 'profile') { document.getElementById('section-profile').classList.remove('hide'); loadVerifiedEmails(); loadProfileApiKey(); }
   else if (viewName === 'announcement') { document.getElementById('section-announcement').classList.remove('hide'); loadUserAnnouncements(); }
   else if (viewName === 'contact') { document.getElementById('section-contact').classList.remove('hide'); }
   else if (viewName === 'request') { document.getElementById('section-request').classList.remove('hide'); loadUserFeatureRequests(); }
@@ -5602,7 +5740,7 @@ async function loadNetflixAccess() {
 }
 // ====== STOK AKUN AKTIF NETFLIX (DIBACA SEMUA USER, REAL-TIME) ======
 let netflixStockTimer = null;
-function formatIdNumber(n) { return String(Math.max(0, Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
+function formatIdNumber(n) { return String(Math.max(0, Number(n) || 0)).replace(/\\B(?=(\\d{3})+(?!\\d))/g, '.'); }
 async function loadNetflixStock() {
   const el = document.getElementById('netflix-stock-count');
   if (!el || !loggedInUsername) return;
@@ -5697,9 +5835,9 @@ async function adminAddNetflixTokens() {
 
 // ====== VISIBILITAS FITUR OTOMATIS ======
 // Fitur yang dinonaktifkan admin langsung hilang (menu + halaman) tanpa pesan "fitur dinonaktifkan".
-const VIEW_FEATURE_ID = { generator:'generator', hdfoto:'hdfoto', capcutpro:'capcutPro', instagramLikes:'instagramLikes', channelVote:'channelVote', whatsappReact:'whatsappReact', netflixPremium:'netflixPremium' };
-const FEATURE_VIEW_ORDER = ['generator', 'hdfoto', 'capcutpro', 'instagramLikes', 'channelVote', 'whatsappReact', 'netflixPremium'];
-const FEATURE_SECTION_IDS = { generator:'terminal-view', hdfoto:'section-hdfoto', capcutpro:'section-capcutpro', instagramLikes:'section-instagramLikes', channelVote:'section-channelVote', whatsappReact:'section-whatsappReact', netflixPremium:'section-netflixPremium' };
+const VIEW_FEATURE_ID = { restApi:'restApi', generator:'generator', hdfoto:'hdfoto', capcutpro:'capcutPro', instagramLikes:'instagramLikes', channelVote:'channelVote', whatsappReact:'whatsappReact', netflixPremium:'netflixPremium' };
+const FEATURE_VIEW_ORDER = ['restApi', 'generator', 'hdfoto', 'capcutpro', 'instagramLikes', 'channelVote', 'whatsappReact', 'netflixPremium'];
+const FEATURE_SECTION_IDS = { restApi:'section-restApi', generator:'terminal-view', hdfoto:'section-hdfoto', capcutpro:'section-capcutpro', instagramLikes:'section-instagramLikes', channelVote:'section-channelVote', whatsappReact:'section-whatsappReact', netflixPremium:'section-netflixPremium' };
 let featureAccessMap = null;
 let featureVisibilityTimer = null;
 
@@ -5791,6 +5929,110 @@ function featureUrlSync(viewName) {
   var target = FEATURE_PATHS[viewName];
   if (!target || location.pathname === target) return;
   try { history.pushState({ view: viewName }, '', target); } catch (e) {}
+}
+
+
+// ====== API KEY DI PROFIL ======
+let profileApiKey = '';
+let profileApiKeyVisible = false;
+function setClientApiKey(k) {
+  profileApiKey = String(k || '');
+  try { if (profileApiKey) localStorage.setItem('apiKey', profileApiKey); else localStorage.removeItem('apiKey'); } catch (e) {}
+  renderProfileApiKey();
+}
+function maskApiKey(k) {
+  k = String(k || '');
+  if (k.length <= 12) return k ? '••••••••' : '-';
+  return k.slice(0, 8) + '••••••••••••••••••••••••' + k.slice(-4);
+}
+function renderProfileApiKey() {
+  var v = document.getElementById('profile-apikey-value');
+  var t = document.getElementById('profile-apikey-toggle');
+  if (v) v.textContent = profileApiKey ? (profileApiKeyVisible ? profileApiKey : maskApiKey(profileApiKey)) : 'Memuat...';
+  if (t) t.textContent = profileApiKeyVisible ? 'Sembunyikan' : 'Tampilkan';
+  // sinkron dengan kartu REST API agar Execute / cURL selalu memakai key terbaru
+  var rv = document.getElementById('rest-api-key-value');
+  var ro = document.getElementById('rest-api-key-output');
+  if (rv && profileApiKey) { rv.textContent = profileApiKey; if (ro) ro.classList.remove('hide'); }
+}
+function toggleProfileApiKey() { profileApiKeyVisible = !profileApiKeyVisible; renderProfileApiKey(); }
+function copyProfileApiKey() {
+  if (!profileApiKey) return showToast('API key belum siap.', 'error');
+  if (navigator.clipboard) navigator.clipboard.writeText(profileApiKey).then(function(){ showToast('API key disalin.', 'success'); }).catch(function(){ showToast('Gagal menyalin API key.', 'error'); });
+}
+async function loadProfileApiKey() {
+  if (!loggedInUsername) return;
+  if (profileApiKey) { renderProfileApiKey(); return; }
+  var stored = localStorage.getItem('apiKey') || '';
+  if (stored) { setClientApiKey(stored); return; }
+  await window.fetchOwnApiKey();
+  renderProfileApiKey();
+}
+async function regenerateProfileApiKey(btn) {
+  if (!confirm('Buat ulang API key? Key lama akan langsung tidak berlaku.')) return;
+  if (btn) btn.disabled = true;
+  try {
+    var r = await fetch('/api/bangguss-rest/key', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ username: loggedInUsername, token: localStorage.getItem('authToken') || '' }) });
+    var d = await r.json();
+    if (!d.success) throw new Error(d.message || 'Gagal membuat ulang API key.');
+    profileApiKeyVisible = true;
+    setClientApiKey(d.apiKey);
+    showToast('API key baru aktif dan sudah dipasang otomatis.', 'success');
+  } catch (e) { showToast(e.message || 'Gagal membuat ulang API key.', 'error'); }
+  finally { if (btn) btn.disabled = false; }
+}
+
+async function loadBanggussRestKeyState() {
+  var box=document.getElementById('rest-api-key-state'); if(!box || !loggedInUsername) return;
+  try {
+    var r=await fetch('/api/bangguss-rest/key?username='+encodeURIComponent(loggedInUsername)+'&token='+encodeURIComponent(localStorage.getItem('authToken')||''));
+    var d=await r.json();
+    box.textContent=d.success ? (d.hasKey ? 'API key aktif: '+(d.name||loggedInUsername)+' · prefix banggus_' : 'Belum memiliki API key.') : (d.message||'Gagal memuat status key.'); if(d.success && d.apiKey){ document.getElementById('rest-api-key-value').textContent=d.apiKey; document.getElementById('rest-api-key-output').classList.remove('hide'); setClientApiKey(d.apiKey); }
+  } catch(e) { box.textContent='Gagal memuat status API key.'; }
+}
+async function createBanggussRestKey(btn) {
+  btn=btn || null; if(btn) btn.disabled=true;
+  try {
+    var r=await fetch('/api/bangguss-rest/key',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:loggedInUsername,token:localStorage.getItem('authToken')||'',name:(document.getElementById('rest-api-name')||{}).value||''})});
+    var d=await r.json(); if(!d.success) throw new Error(d.message||'Gagal membuat API key.');
+    document.getElementById('rest-api-key-value').textContent=d.apiKey;
+    document.getElementById('rest-api-key-output').classList.remove('hide');
+    setClientApiKey(d.apiKey);
+    showToast(d.replaced?'API key lama diganti. Simpan key baru.':'API key berhasil dibuat.','success');
+    loadBanggussRestKeyState();
+  } catch(e) { showToast(e.message||'Gagal membuat API key.','error'); }
+  finally { if(btn) btn.disabled=false; }
+}
+function copyBanggussRestKey() {
+  var v=(document.getElementById('rest-api-key-value')||{}).textContent||'';
+  if(v && navigator.clipboard) navigator.clipboard.writeText(v).then(()=>showToast('API key disalin.','success')).catch(()=>showToast('Gagal menyalin API key.','error'));
+}
+function toggleRestEndpoint(id) { var p=document.getElementById('rest-panel-'+id); if(p)p.classList.toggle('hide'); }
+function restApiBaseUrl() { return location.origin; }
+function buildRestCurl(which) {
+  var key=(document.getElementById('rest-api-key-value')||{}).textContent||'API_KEY_ANDA';
+  var ua='Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36';
+  var email=which==='magiclink'?(document.getElementById('rest-test-email').value||'email@contoh.com'):(document.getElementById('rest-verify-email').value||'email@contoh.com');
+  var link=(document.getElementById('rest-verify-link')||{}).value||'https://magic-link-anda';
+  var url=restApiBaseUrl()+(which==='magiclink'?'/api/alightmotion/v5/magiclink?email='+encodeURIComponent(email):'/api/alightmotion/v5/verifikasi?email='+encodeURIComponent(email)+'&link='+encodeURIComponent(link));
+  return [
+    'curl -X GET "'+url+'" \\\\',
+    '  -H "User-Agent: '+ua+'" \\\\',
+    '  -H "Content-Type: application/json" \\\\',
+    '  -H "X-apikey: '+key+'" \\\\',
+    "  -d '{}'"
+  ].join('\\n');
+}
+function copyRestCurl(which) { var c=buildRestCurl(which); if(navigator.clipboard)navigator.clipboard.writeText(c).then(()=>showToast('cURL berhasil disalin.','success')).catch(()=>showToast('Gagal menyalin cURL.','error')); }
+async function testBanggussRestApi(action) {
+  var which=action==='verify-link'?'verifikasi':'magiclink'; var out=document.getElementById('rest-result-'+which); if(!out)return;
+  var key=(document.getElementById('rest-api-key-value')||{}).textContent||'';
+  if(!key){out.textContent='Buat API key terlebih dahulu.';return;}
+  var email=(document.getElementById(action==='verify-link'?'rest-verify-email':'rest-test-email')||{}).value||'';
+  var params={email:email}; if(action==='verify-link')params.link=(document.getElementById('rest-verify-link')||{}).value||'';
+  out.textContent='Sedang menjalankan endpoint...';
+  try { var r=await fetch('/api/bangguss-rest/test',{method:'POST',headers:{'Content-Type':'application/json','X-API-Key':key},body:JSON.stringify({action:action,params:params})}); var d=await r.json(); out.textContent=JSON.stringify(d,null,2); }
+  catch(e){out.textContent=JSON.stringify({success:false,status:false,error:e.message||'Koneksi gagal'},null,2);}
 }
 
 function openFeatureView(viewName) {
@@ -6330,6 +6572,7 @@ async function handleAuthAction() {
     if (data.success) {
       if (currentAuthMode === 'register' && data.deviceToken) localStorage.setItem('am_device_token', data.deviceToken);
       if (data.token) { localStorage.setItem('authToken', data.token); localStorage.setItem('savedUsername', data.username); }
+      if (data.apiKey) localStorage.setItem('apiKey', data.apiKey); else localStorage.removeItem('apiKey');
       if (pinInput) pinInput.value = '';
       if (pinContainer) pinContainer.classList.add('hide');
       showToast(data.message, 'success');
@@ -6362,6 +6605,8 @@ async function handleAuthAction() {
 
 function applySession(data) {
   loggedInUsername = data.username;
+  profileApiKeyVisible = false;
+  if (data.apiKey) setClientApiKey(data.apiKey); else { profileApiKey = ''; loadProfileApiKey(); }
   isAdminUser = data.isAdmin;
   const aiAdminNav = document.getElementById('nav-banggus-ai-admin');
   if (aiAdminNav) aiAdminNav.classList.toggle('hide', !isAdminUser);
@@ -6411,7 +6656,7 @@ async function checkSavedSession() {
     const res = await fetch('/api/auth/session', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ username: savedUname, token }) });
     const data = await res.json();
     if (data.success) applySession(data);
-    else if (res.status === 401 || res.status === 404) { localStorage.removeItem('authToken'); localStorage.removeItem('savedUsername'); }
+    else if (res.status === 401 || res.status === 404) { localStorage.removeItem('authToken'); localStorage.removeItem('savedUsername'); localStorage.removeItem('apiKey'); }
   } catch (e) {}
 }
 checkSavedSession();
@@ -8198,6 +8443,7 @@ async function handleLogout() {
   try { await fetch('/api/auth/logout', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ token: localStorage.getItem('authToken') || '' }) }); } catch (e) {}
   localStorage.removeItem('authToken');
   localStorage.removeItem('savedUsername');
+  localStorage.removeItem('apiKey');
   sessionStorage.clear();
   location.reload();
 }
@@ -8405,7 +8651,9 @@ function jsonResponse(res, code, data) {
 }
 
 function readBody(req) {
-  return new Promise((resolve, reject) => {
+  // Dipanggil ulang (mis. oleh guard API key lalu oleh handler) -> memakai hasil bacaan yang sama.
+  if (req.__bodyPromise) return req.__bodyPromise;
+  req.__bodyPromise = new Promise((resolve, reject) => {
     let body = '';
     let size = 0;
     req.on('data', chunk => {
@@ -8416,6 +8664,7 @@ function readBody(req) {
     req.on('end', () => { if (body.length <= 200000) req.__reqBody = body; resolve(body); });
     req.on('error', reject);
   });
+  return req.__bodyPromise;
 }
 
 
@@ -8748,6 +8997,154 @@ async function banggusCallVision(messages, modelName, image) {
   return result.response;
 }
 
+
+// ===== REST API BANGGUSS + API KEY =====
+// Satu pemanggilan endpoint maupun Execute tester memakai 10 limit request akun; kegagalan mengembalikan limit.
+const REST_API_PREFIX = 'banggus_';
+const REST_API_FEATURE = 'restApi';
+function restApiHash(key) { return crypto.createHash('sha256').update(String(key || '')).digest('hex'); }
+function restApiKeyName(username, userObj, requestedName) {
+  const vip = !!(userObj && (userObj.isVipAccount || userObj.isAdmin));
+  const clean = String(requestedName || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24);
+  return vip && clean ? clean : String(username || 'user').toLowerCase();
+}
+async function createRestApiKey(username, requestedName) {
+  const user = String(username || '').toLowerCase();
+  const u = await getUserFromDb(user);
+  if (!u) throw Object.assign(new Error('Akun tidak ditemukan.'), { statusCode: 404 });
+  const key = REST_API_PREFIX + crypto.randomBytes(24).toString('hex');
+  const name = restApiKeyName(user, u, requestedName == null ? u.restApiKeyName : requestedName);
+  const old = u.restApiKeyHash;
+  if (old) { try { await remove(ref(db, 'restApiKeys/' + old)); } catch (e) {} }
+  u.restApiKeyHash = restApiHash(key);
+  u.restApiKeyValue = key;
+  await set(ref(db, 'restApiKeys/' + u.restApiKeyHash), user);
+  u.restApiKeyName = name;
+  u.restApiKeyCreatedAt = Date.now();
+  await saveUserToDb(user, u);
+  return { key, name, replaced: !!old, prefix: REST_API_PREFIX };
+}
+async function getRestApiOwner(key) {
+  const raw = String(key || '').trim();
+  if (!raw.startsWith(REST_API_PREFIX) || raw.length < 40) return null;
+  const hash = restApiHash(raw);
+  const snap = await get(child(ref(db), 'restApiKeys/' + hash));
+  if (!snap.exists()) return null;
+  const username = String(snap.val() || '').toLowerCase();
+  const user = await getUserFromDb(username);
+  if (!user || user.restApiKeyHash !== hash) return null;
+  return { username, user };
+}
+// Memastikan akun punya API key. Jika belum, dibuat otomatis. Aman dipanggil bersamaan (lock per user).
+// Juga memperbaiki mapping key -> username yang basi (mis. setelah ganti username).
+const apiKeyEnsureLocks = new Map();
+async function ensureUserApiKey(username, userData) {
+  const user = String(username || '').toLowerCase();
+  if (!user) return '';
+  const u = userData || await getUserFromDb(user);
+  if (!u) return '';
+  const valid = (x) => !!(x && x.restApiKeyValue && x.restApiKeyHash && restApiHash(x.restApiKeyValue) === x.restApiKeyHash);
+  if (valid(u)) {
+    try {
+      const m = await get(child(ref(db), 'restApiKeys/' + u.restApiKeyHash));
+      if (!m.exists() || String(m.val()).toLowerCase() !== user) await set(ref(db, 'restApiKeys/' + u.restApiKeyHash), user);
+    } catch (e) {}
+    return u.restApiKeyValue;
+  }
+  if (apiKeyEnsureLocks.has(user)) return apiKeyEnsureLocks.get(user);
+  const job = (async () => {
+    try {
+      const fresh = await getUserFromDb(user);
+      if (valid(fresh)) return fresh.restApiKeyValue;
+      const created = await createRestApiKey(user);
+      return created.key;
+    } finally { apiKeyEnsureLocks.delete(user); }
+  })();
+  apiKeyEnsureLocks.set(user, job);
+  return job;
+}
+// Versi aman untuk alur login/daftar: kegagalan membuat key tidak boleh menggagalkan login
+// (frontend akan meminta key otomatis lewat /api/bangguss-rest/key).
+async function ensureUserApiKeySafe(username, userData) {
+  try { return await ensureUserApiKey(username, userData); }
+  catch (e) { console.error('[API KEY] gagal menyiapkan key untuk', username, ':', e && e.message); return ''; }
+}
+
+// Guard: semua endpoint di API_KEY_PROTECTED_SET wajib API key yang sah.
+// Jika request menyebut username, username itu harus pemilik key (mencegah memakai key orang lain).
+async function enforceFeatureApiKey(req, res, parsedUrl) {
+  let body = null;
+  if (req.method === 'POST' || req.method === 'PUT') {
+    let raw = '';
+    try { raw = await readBody(req); }
+    catch (e) { jsonResponse(res, 413, { success: false, message: 'Data terlalu besar.' }); return false; }
+    try { body = JSON.parse(raw || '{}'); } catch (e) { body = null; } // format salah dilaporkan oleh handler fitur
+  }
+  const key = String(req.headers['x-api-key'] || req.headers['x-apikey'] || parsedUrl.searchParams.get('apikey') || (body && body.apiKey) || '').trim();
+  if (!key) {
+    jsonResponse(res, 401, { success: false, code: 'API_KEY_REQUIRED', message: 'API key wajib untuk memakai fitur ini. Login ulang agar API key dibuat otomatis, atau lihat API key di menu Profil.' });
+    return false;
+  }
+  const owner = await getRestApiOwner(key);
+  if (!owner) {
+    jsonResponse(res, 401, { success: false, code: 'API_KEY_INVALID', message: 'API key tidak valid atau sudah diganti. Ambil API key terbaru di menu Profil.' });
+    return false;
+  }
+  const claimed = String((body && typeof body === 'object' && body.username) || parsedUrl.searchParams.get('username') || '').toLowerCase();
+  if (claimed && claimed !== owner.username) {
+    jsonResponse(res, 403, { success: false, code: 'API_KEY_MISMATCH', message: 'API key ini bukan milik akun yang sedang digunakan.' });
+    return false;
+  }
+  req.apiKeyOwner = owner.username;
+  return true;
+}
+
+async function reserveRestApiLimit(username) {
+  const clean = String(username).toLowerCase();
+  await checkAndExpireBonusQuota(clean);
+  const u = await getUserFromDb(clean);
+  if (!u) throw Object.assign(new Error('Akun API tidak ditemukan.'), { statusCode: 403 });
+  if (u.isAdmin) return { quotaEntry: null, user: u };
+  const used = Array.isArray(u.activatedEmails) ? u.activatedEmails.length : 0;
+  const total = Number(u.baseQuota || BASE_QUOTA) + Number(u.bonusQuota || 0);
+  if (used >= total) throw Object.assign(new Error('Limit request habis. Dibutuhkan 10 request untuk satu pemanggilan API.'), { statusCode: 429 });
+  const quotaEntry = 'restApi_' + Date.now() + '_' + crypto.randomBytes(4).toString('hex');
+  u.activatedEmails = Array.isArray(u.activatedEmails) ? u.activatedEmails : [];
+  u.activatedEmails.push(quotaEntry);
+  if (u.activatedEmails.length >= total) u.requestExhaustedAt = Date.now();
+  await saveUserToDb(clean, u);
+  return { quotaEntry, user: u };
+}
+async function refundRestApiLimit(username, quotaEntry) {
+  if (!quotaEntry) return;
+  await refillQuotaIfNeeded(String(username).toLowerCase(), quotaEntry);
+}
+async function runBanggussRestAction(action, params, owner) {
+  const username = owner.username;
+  if (action === 'status') return { status: true, service: 'Bangguss REST API', server: await getServerStatusFromDb(), creator: 'Bangguss' };
+  if (action === 'stats') {
+    const u = await getUserFromDb(username);
+    const stats = userRequestStats(u);
+    return { status: true, username, limitRequest: stats };
+  }
+  if (action === 'send-link') {
+    const email = String(params.email || '').trim();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw Object.assign(new Error('Email tidak valid.'), { statusCode: 400 });
+    if ((await getServerStatusFromDb()) !== 'online' && !owner.user.isAdmin) throw Object.assign(new Error('Server sedang offline.'), { statusCode: 503 });
+    await am.magiclink(email);
+    return { status: true, message: 'Magic link berhasil dikirim.', result: { action: 'send-link', email } };
+  }
+  if (action === 'verify-link') {
+    const email = String(params.email || '').trim();
+    const link = String(params.link || '').trim();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw Object.assign(new Error('Email tidak valid.'), { statusCode: 400 });
+    if (!/^https?:\/\//i.test(link)) throw Object.assign(new Error('Magic link tidak valid.'), { statusCode: 400 });
+    await am.verif(link, email);
+    return { status: true, message: 'Verifikasi berhasil.', result: { action: 'verify-link', email } };
+  }
+  throw Object.assign(new Error('Action tidak tersedia. Gunakan status, stats, send-link, atau verify-link.'), { statusCode: 404 });
+}
+
 const server = http.createServer(async (req, res) => {
   let parsedUrl;
   let currentServerStatus = 'online';
@@ -8762,6 +9159,11 @@ const server = http.createServer(async (req, res) => {
 
   try {
     currentServerStatus = await getServerStatusFromDb();
+
+    // ===== API KEY WAJIB untuk semua fitur =====
+    if (API_KEY_PROTECTED_SET.has(parsedUrl.pathname) && req.method !== 'OPTIONS') {
+      if (!(await enforceFeatureApiKey(req, res, parsedUrl))) return;
+    }
 
     // Endpoint AI dan pengelolaan model Banggus
     if (parsedUrl.pathname === '/api/banggus-ai/settings' && req.method === 'GET') {
@@ -8924,6 +9326,81 @@ const server = http.createServer(async (req, res) => {
       const adminObj = valid ? await getUserFromDb(cleanUser) : null;
       if (!adminObj || !adminObj.isAdmin) return jsonResponse(res, 403, { success: false, message: 'Akses ditolak. Login ulang sebagai admin.' });
       jsonResponse(res, 200, Object.assign({ success: true }, await analyticsReport(p.range)));
+
+
+    } else if (parsedUrl.pathname === '/api/bangguss-rest/key' && (req.method === 'GET' || req.method === 'POST')) {
+      let p = {};
+      if (req.method === 'POST') { try { p = JSON.parse((await readBody(req)) || '{}'); } catch (e) { return jsonResponse(res, 400, { success:false, message:'Body JSON tidak valid.' }); } }
+      const username = String(p.username || parsedUrl.searchParams.get('username') || '').toLowerCase();
+      const token = String(p.token || req.headers['x-auth-token'] || parsedUrl.searchParams.get('token') || '');
+      if (!username || !(await validateSessionToken(username, token))) return jsonResponse(res, 401, { success:false, message:'Silakan login ulang.' });
+      const account = await getUserFromDb(username);
+      if (!account) return jsonResponse(res, 404, { success:false, message:'Akun tidak ditemukan.' });
+      if (req.method === 'GET') {
+        // Tidak perlu "buat key" manual: jika belum punya, sistem membuatkannya otomatis.
+        let apiKey = '';
+        try { apiKey = await ensureUserApiKey(username, account); } catch (e) { return jsonResponse(res, e.statusCode || 500, { success:false, message:e.message || 'Gagal menyiapkan API key.' }); }
+        const fresh = (await getUserFromDb(username)) || account;
+        return jsonResponse(res, 200, { success:true, hasKey:!!apiKey, apiKey:apiKey || null, name:fresh.restApiKeyName || null, prefix:REST_API_PREFIX, vip:!!(fresh.isVipAccount || fresh.isAdmin), note:'API key hanya dapat dilihat setelah login ke akun pemilik.' });
+      }
+      try {
+        const created = await createRestApiKey(username, p.name);
+        return jsonResponse(res, 200, { success:true, message:'API key berhasil dibuat. Simpan kunci ini sekarang.', apiKey:created.key, name:created.name, replaced:created.replaced, prefix:created.prefix });
+      } catch (e) { return jsonResponse(res, e.statusCode || 500, { success:false, message:e.message }); }
+
+    } else if (parsedUrl.pathname === '/api/bangguss-rest/test' && req.method === 'POST') {
+      let p = {};
+      try { p = JSON.parse((await readBody(req)) || '{}'); } catch (e) { return jsonResponse(res, 400, { success:false, message:'Body JSON tidak valid.' }); }
+      const key = String(p.apiKey || req.headers['x-api-key'] || '');
+      const owner = await getRestApiOwner(key);
+      if (!owner) return jsonResponse(res, 401, { success:false, status:false, message:'API key tidak valid.' });
+      const action = String(p.action || 'status');
+      const start = Date.now();
+      let reservation;
+      try {
+        reservation = await reserveRestApiLimit(owner.username);
+        const result = await runBanggussRestAction(action, p.params || {}, owner);
+        return jsonResponse(res, 200, { success:true, status:true, working:true, action, time:Date.now()-start+'ms', response:result, chargedRequest:owner.user.isAdmin?0:10, remainingLimit:userRequestStats(await getUserFromDb(owner.username)) });
+      } catch (e) {
+        if (reservation && reservation.quotaEntry) { try { await refundRestApiLimit(owner.username, reservation.quotaEntry); } catch (refundErr) { console.error('[REST API TEST] refund gagal:',refundErr.message); } }
+        return jsonResponse(res, e.statusCode || 502, { success:false, status:false, working:false, action, time:Date.now()-start+'ms', error:publicErr(e,'Tes API gagal.'), chargedRequest:0, refunded:!!(reservation && reservation.quotaEntry) });
+      }
+
+    } else if (parsedUrl.pathname.startsWith('/api/alightmotion/v5/') && req.method === 'GET') {
+      const endpoint = parsedUrl.pathname.slice('/api/alightmotion/v5/'.length);
+      const action = endpoint === 'magiclink' ? 'send-link' : (endpoint === 'verifikasi' ? 'verify-link' : null);
+      if (!action) return jsonResponse(res, 404, { success:false, status:false, message:'Endpoint tidak ditemukan.' });
+      const key = String(req.headers['x-apikey'] || req.headers['x-api-key'] || parsedUrl.searchParams.get('apikey') || '');
+      const owner = await getRestApiOwner(key);
+      if (!owner) return jsonResponse(res, 401, { success:false, status:false, message:'API key tidak valid atau belum dibuat.' });
+      const params = { email: parsedUrl.searchParams.get('email') || '', link: parsedUrl.searchParams.get('link') || '' };
+      let reservation;
+      try {
+        reservation = await reserveRestApiLimit(owner.username);
+        const result = await runBanggussRestAction(action, params, owner);
+        return jsonResponse(res, 200, { success:true, status:true, creator:'Bangguss', endpoint, response:result, limitCost:owner.user.isAdmin?0:10, message:'Request API berhasil.' });
+      } catch (e) {
+        if (reservation && reservation.quotaEntry) { try { await refundRestApiLimit(owner.username, reservation.quotaEntry); } catch (refundErr) { console.error('[REST API V5] refund gagal:',refundErr.message); } }
+        return jsonResponse(res, e.statusCode || 502, { success:false, status:false, endpoint, error:publicErr(e,'REST API gagal.'), limitCost:0, refunded:!!(reservation && reservation.quotaEntry) });
+      }
+
+    } else if (parsedUrl.pathname.startsWith('/api/bangguss-rest/') && req.method !== 'OPTIONS') {
+      const action = parsedUrl.pathname.slice('/api/bangguss-rest/'.length);
+      const key = String(req.headers['x-api-key'] || parsedUrl.searchParams.get('apikey') || '');
+      const owner = await getRestApiOwner(key);
+      if (!owner) return jsonResponse(res, 401, { success:false, status:false, message:'API key tidak valid atau belum dibuat.' });
+      let params = {};
+      if (req.method === 'POST') { try { params = JSON.parse((await readBody(req)) || '{}'); } catch (e) { return jsonResponse(res, 400, { success:false, status:false, message:'Body JSON tidak valid.' }); } }
+      else for (const [k,v] of parsedUrl.searchParams.entries()) if (k !== 'apikey') params[k] = v;
+      let reservation;
+      try {
+        reservation = await reserveRestApiLimit(owner.username);
+        const result = await runBanggussRestAction(action, params, owner);
+        return jsonResponse(res, 200, { success:true, status:true, creator:'Bangguss', action, response:result, limitCost:owner.user.isAdmin ? 0 : 10, message:'Request API berhasil.' });
+      } catch (e) {
+        if (reservation && reservation.quotaEntry) { try { await refundRestApiLimit(owner.username, reservation.quotaEntry); } catch (refundErr) { console.error('[REST API] refund gagal:',refundErr.message); } }
+        return jsonResponse(res, e.statusCode || 502, { success:false, status:false, action, error:publicErr(e,'REST API gagal.'), limitCost:0, refunded:true });
+      }
 
     } else if (parsedUrl.pathname === '/api/status') {
       jsonResponse(res, 200, { status: currentServerStatus });
@@ -10085,6 +10562,7 @@ const server = http.createServer(async (req, res) => {
       const targetUser = await getUserFromDb(cleanTarget);
       if (!targetUser) return jsonResponse(res, 404, { success: false, message: 'User tidak ditemukan!' });
       await deleteUserFromDb(cleanTarget);
+      if (targetUser.restApiKeyHash) { try { await remove(ref(db, 'restApiKeys/' + targetUser.restApiKeyHash)); } catch (e) {} }
       const vipAccounts = await getVipAccountsFromDb();
       for (const [id, acc] of Object.entries(vipAccounts)) {
         if (acc.username === cleanTarget) await removeVipAccountFromDb(id);
@@ -10203,7 +10681,10 @@ const server = http.createServer(async (req, res) => {
       if (existingUser) return jsonResponse(res, 400, { success: false, message: 'Username sudah digunakan.' });
       const userData = await getUserFromDb(cleanOld);
       if (!userData) return jsonResponse(res, 404, { success: false, message: 'User tidak ditemukan.' });
+      if (userData.restApiKeyName === cleanOld) userData.restApiKeyName = cleanNew;
       await saveUserToDb(cleanNew, userData);
+      // API key mengikuti username baru (tanpa ini key lama menjadi tidak valid setelah ganti username)
+      if (userData.restApiKeyHash) { try { await set(ref(db, 'restApiKeys/' + userData.restApiKeyHash), cleanNew); } catch (e) { console.error('[API KEY] gagal memindahkan key:', e && e.message); } }
       await set(ref(db, `users/${cleanOld}`), null);
       await renameSessionUser(String(req.headers['authorization'] || '').replace(/^Bearer\s+/i, ''), cleanOld, cleanNew);
       jsonResponse(res, 200, { success: true, newUsername: cleanNew });
@@ -10356,7 +10837,8 @@ const server = http.createServer(async (req, res) => {
       const usedCount = existingUser.activatedEmails ? existingUser.activatedEmails.length : 0;
       const totalCount = (existingUser.baseQuota || BASE_QUOTA) + (existingUser.bonusQuota || 0);
       const isVipActive = !!(existingUser.isVipAccount && usedCount < totalCount);
-      jsonResponse(res, 200, { success: true, username: cleanUser, isAdmin: existingUser.isAdmin, usedQuota: usedCount, bonusQuota: existingUser.bonusQuota || 0, totalQuota: (existingUser.baseQuota || BASE_QUOTA) + (existingUser.bonusQuota || 0), isVip: isVipActive, vipUntil: existingUser.vipUntil || 0, avatar: existingUser.avatar || '', referralCode: existingUser.referralCode || '', referralUsed: !!existingUser.referralUsed, serverStatus: currentServerStatus });
+      const sessionApiKey = await ensureUserApiKeySafe(cleanUser, existingUser); // hanya diberikan setelah sesi tervalidasi
+      jsonResponse(res, 200, { success: true, apiKey: sessionApiKey, username: cleanUser, isAdmin: existingUser.isAdmin, usedQuota: usedCount, bonusQuota: existingUser.bonusQuota || 0, totalQuota: (existingUser.baseQuota || BASE_QUOTA) + (existingUser.bonusQuota || 0), isVip: isVipActive, vipUntil: existingUser.vipUntil || 0, avatar: existingUser.avatar || '', referralCode: existingUser.referralCode || '', referralUsed: !!existingUser.referralUsed, serverStatus: currentServerStatus });
 
     } else if (parsedUrl.pathname === '/api/auth/logout' && req.method === 'POST') {
       const body = await readBody(req);
@@ -10388,7 +10870,8 @@ const server = http.createServer(async (req, res) => {
         await saveUserToDb(cleanUser, { password, isAdmin: false, activatedEmails: [], bonusQuota: 0, baseQuota: BASE_QUOTA, lastResetTime: Date.now(), vipUntil: 0, deviceToken: newDeviceToken, avatar: '', referralCode, referralUsed: false, referralCreatedAt: Date.now() });
         await set(ref(db, 'referralCodes/' + referralCode), cleanUser);
         const fakeAuthToken = await createSessionToken(cleanUser);
-        return jsonResponse(res, 200, { success: true, message: 'Registrasi berhasil!', username: cleanUser, isAdmin: false, usedQuota: 0, bonusQuota: 0, totalQuota: BASE_QUOTA, isVip: false, serverStatus: currentServerStatus, deviceToken: newDeviceToken, token: fakeAuthToken, avatar: '', referralCode, referralUsed: false });
+        const newApiKey = await ensureUserApiKeySafe(cleanUser); // API key dibuat otomatis saat daftar
+        return jsonResponse(res, 200, { success: true, message: 'Registrasi berhasil!', username: cleanUser, isAdmin: false, usedQuota: 0, bonusQuota: 0, totalQuota: BASE_QUOTA, isVip: false, serverStatus: currentServerStatus, deviceToken: newDeviceToken, token: fakeAuthToken, avatar: '', referralCode, referralUsed: false, apiKey: newApiKey });
       } else {
         if (existingUser && existingUser.password === password) {
           // ===== PIN ADMIN: akun admin wajib memasukkan PIN setelah username & password benar =====
@@ -10421,7 +10904,8 @@ const server = http.createServer(async (req, res) => {
           const totalCount = (existingUser.baseQuota || BASE_QUOTA) + (existingUser.bonusQuota || 0);
           const isVipActive = !!(existingUser.isVipAccount && usedCount < totalCount);
           const fakeAuthToken = adminToken || await createSessionToken(cleanUser);
-          return jsonResponse(res, 200, { success: true, message: 'Login berhasil!', username: cleanUser, isAdmin: existingUser.isAdmin, usedQuota: usedCount, bonusQuota: existingUser.bonusQuota || 0, totalQuota: (existingUser.baseQuota || BASE_QUOTA) + (existingUser.bonusQuota || 0), isVip: isVipActive, vipUntil: existingUser.vipUntil || 0, avatar: existingUser.avatar || '', referralCode: existingUser.referralCode || await ensureUserReferralCode(cleanUser, existingUser), referralUsed: !!existingUser.referralUsed, serverStatus: currentServerStatus, token: fakeAuthToken });
+          const loginApiKey = await ensureUserApiKeySafe(cleanUser); // akun lama otomatis dibuatkan key saat login
+          return jsonResponse(res, 200, { success: true, message: 'Login berhasil!', apiKey: loginApiKey, username: cleanUser, isAdmin: existingUser.isAdmin, usedQuota: usedCount, bonusQuota: existingUser.bonusQuota || 0, totalQuota: (existingUser.baseQuota || BASE_QUOTA) + (existingUser.bonusQuota || 0), isVip: isVipActive, vipUntil: existingUser.vipUntil || 0, avatar: existingUser.avatar || '', referralCode: existingUser.referralCode || await ensureUserReferralCode(cleanUser, existingUser), referralUsed: !!existingUser.referralUsed, serverStatus: currentServerStatus, token: fakeAuthToken });
         }
         return jsonResponse(res, 401, { success: false, message: 'Username atau password salah!' });
       }
@@ -10509,6 +10993,7 @@ server.listen(PORT, () => {
   console.log('║  Chat Global & Orderan                                       ║');
   console.log('║  Browser Notification                                        ║');
   console.log('║  Web Push VAPID Real-time: ' + (pushEnabled ? 'AKTIF   ' : 'NONAKTIF') + '                          ║');
+  console.log('║  API Key wajib untuk semua fitur (otomatis, ada di Profil)   ║');
   console.log('║  Panel Admin Lengkap                                         ║');
   console.log('╚══════════════════════════════════════════════════════════════╝\n');
   console.log('Endpoint halaman tiap fitur:');
