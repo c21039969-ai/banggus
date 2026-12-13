@@ -175,14 +175,15 @@ async function getFeatureAccessFromDb() {
     defaults[id] = {
       enabled: item.enabled !== undefined ? !!item.enabled : defaults[id].enabled,
       vipOnly: item.vipOnly !== undefined ? !!item.vipOnly : !!defaults[id].vipOnly,
-      regularOnly: item.regularOnly !== undefined ? !!item.regularOnly : !!defaults[id].regularOnly
+      regularOnly: false // mode "User Biasa" sudah dihapus; abaikan nilai lama di database
     };
   });
   return defaults;
 }
 
 // ====== FITUR NONTON FILM (CINEMA) ======
-// TIDAK memakai / memotong limit request: tidak ada pemanggilan consumeFeatureQuota.
+// Limit request hanya dipotong saat mode "VIP Saja" dan user biasa membuka sebuah judul:
+// 1 poin limit (= 10 request) membuka judul itu selama 24 jam. VIP, admin, dan mode "Semua User" gratis.
 // Pengaturan admin: enabled (aktif/mati), vipOnly (khusus VIP), regularOnly (khusus user biasa/non-VIP).
 // Bila regularOnly=true maka VIP non-admin tidak boleh memakai; admin selalu lolos.
 async function checkCinemaAccess(username) {
@@ -195,11 +196,40 @@ async function checkCinemaAccess(username) {
   const totalQuota = Number(userObj.baseQuota || BASE_QUOTA) + Number(userObj.bonusQuota || 0);
   const isVipActive = !!(userObj.isVipAccount && usedQuota < totalQuota);
   if (!feature.enabled && !userObj.isAdmin) throw Object.assign(new Error('Fitur Nonton Film sedang dinonaktifkan admin.'), { statusCode: 403 });
-  if (feature.vipOnly && !isVipActive && !userObj.isAdmin) throw Object.assign(new Error('Fitur Nonton Film khusus user VIP.'), { statusCode: 403 });
+  const needsUnlock = !!(feature.vipOnly && !isVipActive && !userObj.isAdmin);
   if (feature.regularOnly && (isVipActive || userObj.isVipAccount) && !userObj.isAdmin) throw Object.assign(new Error('Fitur Nonton Film khusus user biasa (non-VIP). VIP tidak memakai fitur ini.'), { statusCode: 403 });
-  return { userObj, feature, isVipActive, usedQuota, totalQuota };
+  return { userObj, feature, isVipActive, usedQuota, totalQuota, needsUnlock };
 }
-// Helper untuk route cinema: validasi sesi + cek hak akses (tanpa memotong limit request).
+const CINEMA_UNLOCK_MS = 24 * 60 * 60 * 1000;
+function cinemaUnlockedKeys(userObj) {
+  const map = (userObj && userObj.cinemaUnlocks) || {};
+  return Object.keys(map).filter(k => Number(map[k]) > Date.now());
+}
+// Potong 1 poin limit (= 10 request) secara atomik, sehingga ketukan ganda tidak memotong dua kali.
+async function unlockCinemaTitle(username, key) {
+  await checkAndExpireBonusQuota(username);
+  let failure = null;
+  const tx = await runTransaction(ref(db, 'users/' + username), user => {
+    failure = null;
+    if (!user) return user;
+    if (cinemaUnlockedKeys(user).includes(key)) return user;
+    const used = user.activatedEmails ? user.activatedEmails.length : 0;
+    const total = Number(user.baseQuota || BASE_QUOTA) + Number(user.bonusQuota || 0);
+    if (used >= total) { failure = 'Limit request habis! Butuh 10 request untuk membuka film ini.'; return; }
+    user.activatedEmails = (user.activatedEmails || []).concat('cinema_' + key + '_' + Date.now());
+    if (user.activatedEmails.length >= total) user.requestExhaustedAt = Date.now();
+    if (user.bonusQuota > 0) { user.lastBonusActivity = Date.now(); user.bonusGrantedAt = user.bonusGrantedAt || Date.now(); }
+    const unlocks = {};
+    cinemaUnlockedKeys(user).forEach(k => { unlocks[k] = user.cinemaUnlocks[k]; });
+    unlocks[key] = Date.now() + CINEMA_UNLOCK_MS;
+    user.cinemaUnlocks = unlocks;
+    return user;
+  }, { applyLocally: false });
+  const userObj = tx.snapshot && tx.snapshot.val();
+  if (failure || !tx.committed || !userObj) throw Object.assign(new Error(failure || 'Gagal memotong limit, coba lagi.'), { statusCode: 403 });
+  return userObj;
+}
+// Helper untuk route cinema: validasi sesi + cek hak akses.
 async function cinemaAuth(res, parsedUrl, body) {
   const username = String((body && body.username) || parsedUrl.searchParams.get('username') || '').toLowerCase();
   const token = String((body && body.token) || parsedUrl.searchParams.get('token') || '');
@@ -4094,6 +4124,7 @@ const htmlTemplate = `<!DOCTYPE html>
   .cinema-card-meta { display:flex; align-items:center; gap:6px; margin-top:5px; font-size:10px; color:var(--text-2); }
   body.cinema-mode { --bg-0:#07080a; --bg-1:#111318; --bg-2:#1a1d24; --accent:#e11d2e; --accent-soft:rgba(225,29,46,.14); --accent-text:#fff; --text-0:#f5f5f7; --text-1:#c9cad1; --text-2:#8b8e99; --line:#20232b; --line-2:#2b2f39; background:#07080a; color:#f5f5f7; }
   body.cinema-mode #notif-btn, body.cinema-mode #online-pill-top { display:none !important; }
+  body.cinema-mode .view-wrap { justify-content:flex-start !important; }
   .cinema-access { font-size:11px; color:var(--text-2); text-align:center; padding:8px; }
   .cinema-access.ok { display:none; }
   .cinema-row { display:flex; gap:12px; overflow-x:auto; padding-bottom:4px; scrollbar-width:none; }
@@ -4249,7 +4280,7 @@ const htmlTemplate = `<!DOCTYPE html>
     </div>
   </aside>
 
-  <div style="flex:1; display:flex; flex-direction:column; justify-content:center; padding:8px 0; gap:12px;">
+  <div class="view-wrap" style="flex:1; display:flex; flex-direction:column; justify-content:center; padding:8px 0; gap:12px;">
     <div id="offline-banner" class="card hide" style="background:var(--err-soft); border-color:rgba(248,113,113,0.3); padding:10px 13px; font-size:12px; color:var(--err); text-align:center;">Server offline — fitur generator dinonaktifkan</div>
 
     <div id="auth-view" class="card-elevated" style="display:flex; flex-direction:column; gap:16px;">
@@ -6385,11 +6416,14 @@ async function loadCinemaAccess() {
     if (!d.success) { textEl.textContent = d.message || 'Gagal memuat akses.'; return; }
     const listView = document.getElementById('cinema-list-view');
     if (!d.enabled && !d.isAdmin) { lock.classList.remove('hide'); lockText.textContent = 'Fitur Nonton Film sedang dinonaktifkan admin.'; if (listView) listView.classList.add('hide'); return; }
-    if (d.vipOnly && !d.isVip && !d.isAdmin) { lock.classList.remove('hide'); lockText.textContent = 'Fitur ini khusus user VIP. Beli VIP untuk menonton film.'; if (listView) listView.classList.add('hide'); return; }
     if (d.regularOnly && d.isVip && !d.isAdmin) { lock.classList.remove('hide'); lockText.textContent = 'Fitur ini khusus user biasa (non-VIP).'; if (listView) listView.classList.add('hide'); return; }
     lock.classList.add('hide');
     if (listView) listView.classList.remove('hide');
     textEl.classList.add('ok');
+    if (d.vipOnly && !d.isVip && !d.isAdmin) {
+      textEl.textContent = 'Film khusus VIP. User biasa: 10 limit request per judul (berlaku 24 jam).';
+      textEl.classList.remove('ok');
+    }
     cinemaRenderPersonal();
     renderCinemaChips();
     cinemaLoadHome();
@@ -6678,9 +6712,33 @@ function cinemaShowList() {
   document.getElementById('cinema-list-view').classList.remove('hide');
 }
 
+// Mode "VIP Saja": user biasa ditolak, kecuali membuka judul dengan 10 limit request.
+async function cinemaEnsureUnlocked(it) {
+  if (cinemaState.unlockBusy) return false;
+  cinemaState.unlockBusy = true;
+  try {
+    const r = await fetch('/api/cinema/access?' + cinemaQuery());
+    const d = await r.json();
+    if (!d.success) throw new Error(d.message || 'Gagal memeriksa akses');
+    cinemaState.access = d;
+    const type = it.type === 'tv' ? 'tv' : 'movie';
+    if (!d.vipOnly || d.isVip || d.isAdmin || (d.unlocked || []).indexOf(type + '_' + it.id) >= 0) return true;
+    if (d.remainingRequest < 10) { showToast('Ditolak: khusus VIP, dan limit request kamu tidak cukup (butuh 10).', 'error'); return false; }
+    if (!confirm('Ditolak: film ini khusus VIP.\\n\\nTetap tonton "' + it.title + '" dengan 10 limit request? (sisa ' + d.remainingRequest + ', berlaku 24 jam)')) return false;
+    const u = await fetch('/api/cinema/unlock', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(Object.assign(cinemaAuthPayload(), { type: type, id: it.id })) });
+    const ud = await u.json();
+    if (!ud.success) throw new Error(ud.message || 'Gagal membuka film');
+    if (ud.quotaInfo) updateQuotaDisplay(ud.quotaInfo);
+    if (ud.charged) showToast('10 limit request terpakai', 'success');
+    return true;
+  } catch (e) { showToast(e.message || 'Gagal membuka film', 'error'); return false; }
+  finally { cinemaState.unlockBusy = false; }
+}
+
 async function cinemaOpenDetail(idx, play) {
   const it = cinemaState.pool[idx]; if (!it) return;
   if (!loggedInUsername) return showToast('Silakan login terlebih dahulu', 'error');
+  if (!(await cinemaEnsureUnlocked(it))) return;
   document.getElementById('cinema-list-view').classList.add('hide');
   document.getElementById('cinema-detail-view').classList.remove('hide');
   document.getElementById('cinema-tv-box').classList.add('hide');
@@ -6901,7 +6959,7 @@ async function loadAdminFeatureAccess() {
     const data = await res.json();
     if (!data.success) throw new Error(data.message || 'Gagal');
     const featureOrder = ['generator','hdfoto','capcutPro','instagramLikes','channelVote','whatsappReact','netflixPremium','cinema'];
-    const names = { generator:'Alight Motion Premium', hdfoto:'HD Foto', capcutPro:'CapCut Pro', instagramLikes:'Suntik Sosmed (Likes / Followers / Likes v2)', channelVote:'Vote Saluran', whatsappReact:'React WhatsApp', netflixPremium:'Netflix Premium', cinema:'Nonton Film (Tanpa Limit Request)' };
+    const names = { generator:'Alight Motion Premium', hdfoto:'HD Foto', capcutPro:'CapCut Pro', instagramLikes:'Suntik Sosmed (Likes / Followers / Likes v2)', channelVote:'Vote Saluran', whatsappReact:'React WhatsApp', netflixPremium:'Netflix Premium', cinema:'Nonton Film' };
     box.innerHTML = featureOrder.map(id => {
       const f = data.features[id] || {enabled:true,vipOnly:false,regularOnly:false};
       const badgeText = !f.enabled ? 'MATI' : (f.regularOnly ? 'AKTIF • USER BIASA' : (f.vipOnly ? 'AKTIF • VIP' : 'AKTIF • SEMUA USER'));
@@ -6910,7 +6968,7 @@ async function loadAdminFeatureAccess() {
       if (id === 'cinema') {
         buttons = '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-top:8px;">'
           + '<button class="btn btn-xs" onclick="saveFeatureAccess(\\'cinema\\',true,false,false)">Semua User</button>'
-          + '<button class="btn btn-xs" onclick="saveFeatureAccess(\\'cinema\\',true,false,true)">User Biasa</button>'
+          + '<button class="btn btn-xs" onclick="saveFeatureAccess(\\'cinema\\',true,true,false)">VIP Saja</button>'
           + '<button class="btn btn-ghost btn-xs" onclick="saveFeatureAccess(\\'cinema\\',false,' + (!!f.vipOnly) + ',' + (!!f.regularOnly) + ')">Nonaktifkan</button></div>';
       } else {
         buttons = '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-top:8px;">'
@@ -6918,7 +6976,7 @@ async function loadAdminFeatureAccess() {
           + '<button class="btn btn-xs" onclick="saveFeatureAccess(\\'' + id + '\\',true,true)">VIP Saja</button>'
           + '<button class="btn btn-ghost btn-xs" onclick="saveFeatureAccess(\\'' + id + '\\',false,' + (!!f.vipOnly) + ')">Nonaktifkan</button></div>';
       }
-      return '<div style="padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--bg-0);"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center;"><div><b>' + escapeHtml(names[id] || id) + '</b><div style="font-size:9.5px;color:var(--text-2);">' + (id === 'cinema' ? 'Tanpa potongan limit request' : 'Atur akses fitur user') + '</div></div><span class="badge ' + badgeCls + '">' + badgeText + '</span></div>' + buttons + '</div>';
+      return '<div style="padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--bg-0);"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center;"><div><b>' + escapeHtml(names[id] || id) + '</b><div style="font-size:9.5px;color:var(--text-2);">' + (id === 'cinema' ? 'VIP Saja: user biasa pakai 10 limit per judul' : 'Atur akses fitur user') + '</div></div><span class="badge ' + badgeCls + '">' + badgeText + '</span></div>' + buttons + '</div>';
     }).join('');
   } catch (e) { box.innerHTML = '<div style="font-size:11px;color:var(--err);">Gagal memuat pengaturan.</div>'; }
 }
@@ -11104,7 +11162,7 @@ const server = http.createServer(async (req, res) => {
       const usedQuota = userObj.activatedEmails ? userObj.activatedEmails.length : 0;
       const totalQuota = Number(userObj.baseQuota || BASE_QUOTA) + Number(userObj.bonusQuota || 0);
       const isVipActive = !!(userObj.isVipAccount && usedQuota < totalQuota);
-      jsonResponse(res, 200, { success:true, featureId:'cinema', enabled:!!feature.enabled, vipOnly:!!feature.vipOnly, regularOnly:!!feature.regularOnly, isVip:isVipActive, isAdmin:!!userObj.isAdmin, unlimited:true, message:'Fitur ini tidak memotong limit request.' });
+      jsonResponse(res, 200, { success:true, featureId:'cinema', enabled:!!feature.enabled, vipOnly:!!feature.vipOnly, regularOnly:!!feature.regularOnly, isVip:isVipActive, isAdmin:!!userObj.isAdmin, unlocked:cinemaUnlockedKeys(userObj), remainingRequest:Math.max(0, totalQuota - usedQuota) * 10 });
 
     } else if (parsedUrl.pathname === '/api/cinema/trending' && req.method === 'GET') {
       const auth = await cinemaAuth(res, parsedUrl, null); if (!auth) return;
@@ -11170,6 +11228,19 @@ const server = http.createServer(async (req, res) => {
         jsonResponse(res, 200, { success:true, id, season, total:episodes.length, episodes, unlimited:true });
       } catch (e) { jsonResponse(res, 502, { success:false, message: publicErr(e, 'Daftar episode gagal dimuat.') }); }
 
+    } else if (parsedUrl.pathname === '/api/cinema/unlock' && req.method === 'POST') {
+      let p = {}; try { p = JSON.parse(await readBody(req) || '{}'); } catch(e) { return jsonResponse(res,400,{success:false,message:'Format request tidak valid.'}); }
+      const auth = await cinemaAuth(res, parsedUrl, p); if (!auth) return;
+      const id = Number(p.id), type = p.type === 'tv' ? 'tv' : 'movie';
+      if (!id) return jsonResponse(res, 400, { success:false, message:'ID judul tidak valid.' });
+      if (!auth.needsUnlock) return jsonResponse(res, 200, { success:true, charged:false });
+      try {
+        const user = await unlockCinemaTitle(String(p.username || '').toLowerCase(), type + '_' + id);
+        const usedQuota = user.activatedEmails ? user.activatedEmails.length : 0;
+        const totalQuota = Number(user.baseQuota || BASE_QUOTA) + Number(user.bonusQuota || 0);
+        jsonResponse(res, 200, { success:true, charged:true, quotaInfo:{ usedQuota, totalQuota, bonusQuota:Number(user.bonusQuota || 0) } });
+      } catch (e) { jsonResponse(res, e.statusCode || 500, { success:false, message:e.message }); }
+
     } else if (parsedUrl.pathname === '/api/cinema/stream' && req.method === 'POST') {
       let p = {}; try { p = JSON.parse(await readBody(req) || '{}'); } catch(e) { return jsonResponse(res,400,{success:false,message:'Format request tidak valid.'}); }
       const auth = await cinemaAuth(res, parsedUrl, p); if (!auth) return;
@@ -11177,6 +11248,9 @@ const server = http.createServer(async (req, res) => {
       const type = ['movie','tv'].includes(rawType) ? rawType : 'movie';
       const id = Number(p.id);
       if (!id) return jsonResponse(res, 400, { success:false, message:'ID judul tidak valid.' });
+      if (auth.needsUnlock && !cinemaUnlockedKeys(auth.userObj).includes(type + '_' + id)) {
+        return jsonResponse(res, 403, { success:false, needUnlock:true, message:'Film khusus VIP. Buka dengan 10 limit request untuk menonton.' });
+      }
       const season = Number(p.season) || 1, episode = Number(p.episode) || 1;
       const providers = p.provider ? [String(p.provider)] : CINEMA_PROVIDERS;
       const streams = await Promise.all(providers.map(async provider => {
