@@ -1347,7 +1347,7 @@ nav { border:0; border-radius:0 !important; padding:4px 0; }
 </div>
 
 <div class="toast" id="toast"></div>
-<audio id="audioPlayer" preload="auto"></audio>
+<audio id="audioPlayer" preload="auto" playsinline></audio>
 
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
 <div id="authGate" hidden>
@@ -1899,10 +1899,74 @@ function tryResume() {
 }
 audioPlayer.addEventListener("pause", () => {
     clearResume();
-    if (!wantPlaying || audioPlayer.ended || resumeLeft <= 0) return;
-    resumeLeft -= 1;
-    resumeTimers = [1000, 3000, 8000, 20000]
+    if (!wantPlaying || audioPlayer.ended) return;
+    resumeTimers = [500, 1500, 4000, 10000, 20000]
         .map((delay) => setTimeout(tryResume, delay));
+});
+// Penjaga latar belakang: kalau browser menghentikan
+// lagu padahal pengguna masih ingin memutar, hidupkan lagi.
+let posisiTerakhir = 0;
+let macetSejak = 0;
+let muatUlang = 0;
+setInterval(() => {
+    if (!wantPlaying || !loadedVideoId ||
+        audioPlayer.ended) return;
+    if (audioPlayer.paused &&
+        audioPlayer.readyState >= 2) {
+        playMusic();
+    }
+    const posisi = audioPlayer.currentTime || 0;
+    if (Math.abs(posisi - posisiTerakhir) > 0.5) {
+        posisiTerakhir = posisi;
+        macetSejak = Date.now();
+        return;
+    }
+    if (!macetSejak) macetSejak = Date.now();
+    // Macet lebih dari 20 detik: muat ulang stream
+    // lagu yang sama dari posisi terakhir, bukan skip.
+    if (Date.now() - macetSejak > 20000 &&
+        muatUlang < 50) {
+        muatUlang += 1;
+        macetSejak = Date.now();
+        const videoId = loadedVideoId;
+        const lanjutDi = posisi;
+        loadAudio(videoId);
+        const lanjut = () => {
+            try {
+                if (lanjutDi > 3) {
+                    audioPlayer.currentTime = lanjutDi;
+                }
+            } catch (error) {}
+            playMusic();
+        };
+        audioPlayer.addEventListener(
+            "loadedmetadata", lanjut, { once: true });
+        setTimeout(lanjut, 3000);
+    }
+}, 4000);
+for (const eventName of ["stalled", "waiting",
+    "suspend", "emptied"]) {
+    audioPlayer.addEventListener(eventName, () => {
+        if (wantPlaying) {
+            setTimeout(tryResume, 1500);
+            setTimeout(tryResume, 5000);
+        }
+    });
+}
+let wakeLock = null;
+async function jagaLayar() {
+    try {
+        if ("wakeLock" in navigator && !wakeLock) {
+            wakeLock = await navigator.wakeLock
+                .request("screen");
+            wakeLock.addEventListener("release",
+                () => { wakeLock = null; });
+        }
+    } catch (error) {}
+}
+audioPlayer.addEventListener("playing", () => {
+    resumeLeft = 5;
+    jagaLayar();
 });
 document.addEventListener("visibilitychange", () => {
     if (!document.hidden) resumeLeft = 5;
@@ -1953,10 +2017,40 @@ function loadAudio(videoId) {
     const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
         (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
     if (!isIOS && window.Hls && Hls.isSupported()) {
-        const hls = new Hls();
+        const hls = new Hls({
+            maxBufferLength: 300,
+            maxMaxBufferLength: 600,
+            backBufferLength: 90,
+            fragLoadingMaxRetry: 10,
+            manifestLoadingMaxRetry: 10,
+            levelLoadingMaxRetry: 10,
+            fragLoadingRetryDelay: 1000,
+            enableWorker: false
+        });
         window.hlsPlayer = hls;
+        let hlsPulih = 0;
         hls.on(Hls.Events.ERROR, (event, data) => {
             if (!data.fatal || window.hlsPlayer !== hls) return;
+            // Pulihkan stream dulu biar lagu berjam-jam
+            // di latar belakang tidak mati sendiri.
+            if (hlsPulih < 20 &&
+                data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+                hlsPulih += 1;
+                setTimeout(() => {
+                    if (window.hlsPlayer === hls) {
+                        hls.startLoad();
+                        if (wantPlaying) playMusic();
+                    }
+                }, 2000);
+                return;
+            }
+            if (hlsPulih < 20 &&
+                data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+                hlsPulih += 1;
+                hls.recoverMediaError();
+                if (wantPlaying) playMusic();
+                return;
+            }
             hls.destroy();
             window.hlsPlayer = null;
             // server kadang mengirim MP3 biasa, bukan HLS
@@ -2551,103 +2645,21 @@ async function multiSearch(query, limit) {
     }
     return items;
 }
-
-// Rekomendasi berubah setiap hari (zona Asia/Jakarta)
-function hariIni() {
-    return new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Asia/Jakarta",
-        year: "numeric", month: "2-digit",
-        day: "2-digit"
-    }).format(new Date());
-}
-function benihHarian(teks) {
-    let hash = 2166136261;
-    for (const ch of hariIni() + teks) {
-        hash ^= ch.codePointAt(0);
-        hash = Math.imul(hash, 16777619);
-    }
-    return () => {
-        hash = Math.imul(hash ^ hash >>> 15, 2246822519);
-        hash ^= hash >>> 13;
-        return (hash >>> 0) / 4294967296;
-    };
-}
-function acakHarian(items, teks) {
-    const acak = benihHarian(teks);
-    const hasil = items.slice();
-    for (let i = hasil.length - 1; i > 0; i--) {
-        const j = Math.floor(acak() * (i + 1));
-        [hasil[i], hasil[j]] = [hasil[j], hasil[i]];
-    }
-    return hasil;
-}
-function pilihHarian(daftar, jumlah, teks) {
-    return acakHarian(daftar, teks).slice(0, jumlah);
-}
-async function sectionHarian(judul, query, max) {
-    const section = await searchSection(
-        judul, query, Math.max(max * 2, max + 10));
-    section.items = acakHarian(section.items, query)
-        .slice(0, max);
-    return section;
-}
-const ARTIS_HARIAN = [
-    "Denny Caknan", "Happy Asmara", "Ndarboy Genk",
-    "Guyon Waton", "Aftershine", "NDX AKA",
-    "Hindia", "Tulus", "Mahalini", "Bernadya",
-    "Sal Priadi", "Nadin Amizah", "Pamungkas",
-    "Ardhito Pramono", "Yura Yunita", "Raisa",
-    "Judika", "Andmesh", "Lyodra", "Tiara Andini",
-    "Keisya Levronka", "Feby Putri", "Idgitaf",
-    "Fiersa Besari", "Kunto Aji", "Dere",
-    "Bruno Mars", "Ed Sheeran", "Taylor Swift",
-    "Billie Eilish", "Ariana Grande", "The Weeknd",
-    "Justin Bieber", "Dua Lipa", "Coldplay",
-    "One Direction", "Shawn Mendes", "Charlie Puth"
-];
-const TEMA_HARIAN = [
-    ["Lagu viral Indonesia", "lagu indonesia viral"],
-    ["Galau hari ini", "lagu galau indonesia"],
-    ["Akustik santai", "akustik indonesia santai"],
-    ["Dangdut koplo", "dangdut koplo terbaru"],
-    ["Pop Indonesia", "pop indonesia terbaru"],
-    ["DJ viral", "dj viral tiktok"],
-    ["Lagu romantis", "lagu romantis indonesia"],
-    ["Semangat pagi", "lagu semangat indonesia"],
-    ["Chill malam", "lagu chill santai malam"],
-    ["Rock Indonesia", "rock indonesia"],
-    ["Jazz santai", "jazz indonesia santai"],
-    ["R&B hits", "rnb hits"],
-    ["Hip hop Indonesia", "hip hop indonesia"],
-    ["Lagu jadul", "lagu indonesia jadul"],
-    ["Cover akustik", "cover akustik indonesia"],
-    ["Amapiano viral", "amapiano viral"],
-    ["Phonk viral", "phonk viral"],
-    ["Lofi santai", "lofi santai"],
-    ["EDM hits", "edm hits terbaru"],
-    ["K-Pop hits", "kpop hits"]
-];
 async function musicData(mode, input, limit) {
     const start = Date.now();
     const max = Number(limit) || 20;
     try {
         let result;
         if (mode === "beranda") {
-            const tema = pilihHarian(
-                TEMA_HARIAN, 2, "beranda-tema");
-            const artis = pilihHarian(
-                ARTIS_HARIAN, 2, "beranda-artis");
             const settled = await Promise.allSettled([
-                sectionHarian(tema[0][0] + " hari ini",
-                    tema[0][1], max),
-                sectionHarian(artis[0], artis[0], max),
-                sectionHarian(tema[1][0], tema[1][1], max),
-                sectionHarian(artis[1], artis[1], max),
+                searchSection("Lagu viral Indonesia",
+                    "lagu indonesia viral", max),
+                searchSection("Denny Caknan",
+                    "Denny Caknan", max),
                 audiusGet("/tracks/trending", {})
                     .then((tracks) => ({
-                        title: "Trending Audius hari ini",
-                        items: acakHarian(tracks,
-                            "audius").slice(0, max)
+                        title: "Trending Audius",
+                        items: tracks.slice(0, max)
                             .map(audiusItem)
                     }))
             ]);
@@ -2662,11 +2674,14 @@ async function musicData(mode, input, limit) {
                 sectionCount: sections.length,
                 sections: sections };
         } else if (mode === "eksplorasi") {
-            const temaEks = pilihHarian(
-                TEMA_HARIAN, 4, "eksplorasi-tema");
-            const settled = await Promise.allSettled(
-                temaEks.map((tema) => sectionHarian(
-                    tema[0], tema[1], max)));
+            const settled = await Promise.allSettled([
+                searchSection("Pop Indonesia",
+                    "pop indonesia", max),
+                searchSection("Dangdut Koplo",
+                    "dangdut koplo", max),
+                searchSection("DJ Viral",
+                    "dj viral tiktok", max)
+            ]);
             const sections = settled
                 .filter((i) => i.status === "fulfilled")
                 .map((i) => i.value)
@@ -2873,9 +2888,6 @@ function ready() {
         readyPromise = (async () => {
             await sql("CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, " +
                 "salt TEXT NOT NULL, hash TEXT NOT NULL, data TEXT NOT NULL)");
-            await sql("CREATE TABLE IF NOT EXISTS sessions " +
-                "(id TEXT PRIMARY KEY, user_key TEXT NOT NULL, " +
-                "expires INTEGER NOT NULL)");
             // pindahkan akun lama dari file lokal
             for (const [key, user] of Object.entries(db.users)) {
                 await insertUser(key, user);
@@ -2916,7 +2928,7 @@ function saveUser(user) {
     return job;
 }
 // ---- akun dan sesi ----
-const SESSION_MS = 180 * 24 * 60 * 60 * 1000;
+const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 if (!db.users) db.users = {};
 if (!db.sessions) db.sessions = {};
 const attempts = new Map();
@@ -2928,83 +2940,9 @@ function sessionToken(request) {
     const match = /(?:^|;\s*)bp_session=([a-f0-9]{64})/.exec(request.headers.cookie || "");
     return match ? match[1] : "";
 }
-function saveDbNow() {
-    try {
-        fs.writeFileSync(DB_FILE + ".tmp",
-            JSON.stringify(db));
-        fs.renameSync(DB_FILE + ".tmp", DB_FILE);
-    } catch (error) {
-        console.log("Gagal simpan database",
-            error.message);
-    }
-}
-async function simpanSession(id, userKey, expires) {
-    db.sessions[id] = { user: userKey, expires: expires };
-    saveDbNow();
-    if (useTurso) {
-        try {
-            await ready();
-            await sql("INSERT INTO sessions " +
-                "(id, user_key, expires) VALUES (?, ?, ?) " +
-                "ON CONFLICT(id) DO UPDATE SET " +
-                "user_key = excluded.user_key, " +
-                "expires = excluded.expires",
-                [id, userKey, String(expires)]);
-        } catch (error) {
-            console.log("Gagal simpan session Turso",
-                error.message);
-        }
-    }
-}
-async function hapusSession(id) {
-    delete db.sessions[id];
-    saveDbNow();
-    if (useTurso) {
-        try {
-            await ready();
-            await sql("DELETE FROM sessions WHERE id = ?",
-                [id]);
-        } catch (error) {}
-    }
-}
-async function currentUser(request, response) {
-    const token = sessionToken(request);
-    if (!token) return null;
-    const id = sha(token);
-    let session = db.sessions[id];
-    if (!session && useTurso) {
-        try {
-            await ready();
-            const result = await sql(
-                "SELECT user_key, expires FROM sessions " +
-                "WHERE id = ?", [id]);
-            if (result.rows.length) {
-                session = {
-                    user: result.rows[0][0].value,
-                    expires: Number(result.rows[0][1].value)
-                };
-                db.sessions[id] = session;
-            }
-        } catch (error) {
-            console.log("Gagal baca session Turso",
-                error.message);
-        }
-    }
-    if (!session || session.expires < Date.now()) {
-        if (session) await hapusSession(id);
-        return null;
-    }
-    // Session diperpanjang otomatis selama masih dipakai,
-    // jadi pengguna tidak perlu login lagi.
-    if (session.expires - Date.now() < SESSION_MS / 2) {
-        session.expires = Date.now() + SESSION_MS;
-        await simpanSession(id, session.user,
-            session.expires);
-        if (response) {
-            setCookie(request, response, token,
-                SESSION_MS / 1000);
-        }
-    }
+async function currentUser(request) {
+    const session = db.sessions[sha(sessionToken(request))];
+    if (!session || session.expires < Date.now()) return null;
     return findUser(session.user);
 }
 function setCookie(request, response, value, seconds) {
@@ -3029,8 +2967,9 @@ async function handleAuth(mode, request, response) {
         return fail(405, "Metode tidak diizinkan");
     }
     if (mode === "logout") {
-        await hapusSession(sha(sessionToken(request)));
+        delete db.sessions[sha(sessionToken(request))];
         setCookie(request, response, "", 0);
+        saveDb();
         return sendJson(response, 200, { status: true });
     }
     const body = await readJson(request);
@@ -3069,9 +3008,9 @@ async function handleAuth(mode, request, response) {
         if (db.sessions[id].expires < Date.now()) delete db.sessions[id];
     }
     const token = crypto.randomBytes(32).toString("hex");
-    await simpanSession(sha(token), key,
-        Date.now() + SESSION_MS);
+    db.sessions[sha(token)] = { user: key, expires: Date.now() + SESSION_MS };
     setCookie(request, response, token, SESSION_MS / 1000);
+    saveDb();
     sendJson(response, 200, { status: true });
 }
 async function handleApi(url, request, response) {
@@ -3079,7 +3018,7 @@ async function handleApi(url, request, response) {
     if (["register", "login", "logout"].includes(mode)) {
         return handleAuth(mode, request, response);
     }
-    const user = await currentUser(request, response);
+    const user = await currentUser(request);
     if (!user) {
         return sendJson(response, 401, { status: false, error: "Silakan masuk dulu" });
     }
@@ -3110,7 +3049,7 @@ async function handleApi(url, request, response) {
         return;
     } else if (mode === "beranda" ||
         mode === "eksplorasi" || mode === "koleksi") {
-        data = await cached(mode + ":" + hariIni() + ":" + limit, () =>
+        data = await cached(mode + ":" + limit, () =>
             musicData(mode, null, limit));
     } else if (mode === "search") {
         data = await cached("search:" + query + ":" + limit,

@@ -19,7 +19,7 @@
       ]
     ],
     "android": {
-      "package": "id.my.kiospanel.banggusplay.app",
+      "package": "id.my.banggusofficial.banggusplay.app",
       "permissions": [],
       "allowBackup": false,
       "adaptiveIcon": {
