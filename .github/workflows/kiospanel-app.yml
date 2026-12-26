@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      FILE_NAME: "banggusplay-1.0.0-2"
+      FILE_NAME: "banggusplay-1.0.0-3"
       APP_DIR: "source/aplikasi"
     steps:
       - uses: actions/checkout@v7
@@ -39,8 +39,8 @@ jobs:
         run: gh release create "$TAG" output/* --target "$GITHUB_REF_NAME" --title "$TITLE" --notes "Dibuat lewat KiosPanel." --latest=false
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: "kiospanel-5840-android-2"
-          TITLE: "BanggusPlay 1.0.0 (2)"
+          TAG: "kiospanel-5840-android-3"
+          TITLE: "BanggusPlay 1.0.0 (3)"
 
   iphone:
     name: iPhone
