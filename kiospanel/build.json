@@ -1,0 +1,10 @@
+{
+  "platform": "android",
+  "kind": "expo",
+  "name": "BanggusPlay",
+  "slug": "banggusplay",
+  "package": "id.my.kiospanel.banggusplay.app",
+  "bundle": "id.my.kiospanel.banggusplay.app",
+  "versionCode": 1,
+  "keySha256": "38:66:86:82:21:16:8C:26:F6:83:F4:77:BD:18:3F:1E:A8:E9:BB:16:05:34:D9:92:68:AA:F4:A9:DA:62:08:9A"
+}
